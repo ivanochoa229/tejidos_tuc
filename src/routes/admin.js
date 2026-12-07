@@ -1,7 +1,7 @@
 import { bad, notFound, str, num, int, date, bool, unique } from '../http.js';
 
 // Rutas del panel de gestión (solo admin). Se montan en /api/admin.
-export function adminRoutes(db, sales, auth) {
+export function adminRoutes(db, sales, auth, orders) {
   const q = (sql) => db.prepare(sql);
   const { productSql, getProduct, allPromos } = sales;
   const exists = (table, id) => !!q(`SELECT 1 FROM ${table} WHERE id=?`).get(id);
@@ -114,6 +114,14 @@ export function adminRoutes(db, sales, auth) {
     ['POST', '/sales/:id/void', ({ params }) => sales.voidSale(params.id)],
 
     ['GET', '/report', ({ query }) => report(query.get('from') || today(), query.get('to') || today())],
+
+    ['GET', '/orders', ({ query }) => orders.list({ status: query.get('status') || undefined })],
+    ['GET', '/orders/counts', () => orders.counts()],
+    ['POST', '/orders/:id/ready', ({ params }) => orders.markReady(params.id)],
+    ['POST', '/orders/:id/deliver', ({ params, body }) => orders.deliver(params.id, body)],
+    ['POST', '/orders/:id/cancel', ({ params }) => orders.cancel(params.id)],
+    ['GET', '/settings', () => ({ reserva_dias: orders.reservaDias() })],
+    ['PUT', '/settings', ({ body }) => orders.setReservaDias(body.reserva_dias)],
 
     ['GET', '/customers', () =>
       q(`SELECT id, email, name, phone, created_at FROM users WHERE role='customer' ORDER BY name`).all()],

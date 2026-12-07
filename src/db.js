@@ -73,6 +73,38 @@ const MIGRATIONS = [
     expires_at INTEGER NOT NULL
   );
   CREATE INDEX sessions_user ON sessions(user_id);`,
+
+  // Reservas: el stock se descuenta al reservar y vuelve si se cancela o vence.
+  `CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  INSERT INTO settings (key, value) VALUES ('reserva_dias', '3');
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'pendiente'
+      CHECK (status IN ('pendiente','lista','entregada','cancelada','vencida')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    expires_at TEXT NOT NULL,
+    subtotal INTEGER NOT NULL,
+    discount INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    note TEXT,
+    sale_id INTEGER REFERENCES sales(id)
+  );
+  CREATE INDEX orders_status ON orders(status);
+  CREATE INDEX orders_user ON orders(user_id);
+  CREATE TABLE order_items (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    qty REAL NOT NULL,
+    unit_price INTEGER NOT NULL,
+    discount INTEGER NOT NULL DEFAULT 0,
+    promo_name TEXT
+  );`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

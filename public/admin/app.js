@@ -38,14 +38,25 @@ function openForm(title, html, onSubmit) {
 }
 
 // ---------- navegación ----------
-const views = { venta: viewVenta, productos: viewProductos, promos: viewPromos, historial: viewHistorial, clientes: viewClientes };
+const views = { venta: viewVenta, reservas: viewReservas, productos: viewProductos, promos: viewPromos, historial: viewHistorial, clientes: viewClientes };
 let current = 'venta';
 function go(v) {
   current = v;
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   safe(() => views[v]());
+  refreshBadge();
 }
-$('#nav').onclick = (e) => e.target.dataset.view && go(e.target.dataset.view);
+$('#nav').onclick = (e) => {
+  const b = e.target.closest('[data-view]');
+  if (b) go(b.dataset.view);
+};
+// Cantidad de reservas pendientes en la pestaña.
+async function refreshBadge() {
+  const c = await get('/orders/counts').catch(() => ({}));
+  const n = c.pendiente ?? 0;
+  $('#pendingBadge').textContent = n ? n : '';
+  $('#pendingBadge').hidden = !n;
+}
 
 // ---------- sesión ----------
 function showLogin(message = '') {
@@ -292,6 +303,67 @@ async function viewHistorial() {
     };
   });
   $('#from').onchange = $('#to').onchange = load; load();
+}
+
+// ---------- RESERVAS ----------
+const ORDER_STATUS = {
+  pendiente: ['Pendiente', 'warn'], lista: ['Lista', 'ok'], entregada: ['Entregada', ''], cancelada: ['Cancelada', ''], vencida: ['Vencida', ''],
+};
+let orderFilter = 'pendiente';
+const fmtDateTime = (s) => new Date(s.replace(' ', 'T')).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Link de WhatsApp para números argentinos cargados como "381 555-1234", "0381...", "+54 9 381...".
+function waLink(phone, text) {
+  let d = String(phone ?? '').replace(/\D/g, '');
+  if (!d) return null;
+  if (!d.startsWith('54')) d = '549' + d.replace(/^0/, '');
+  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+}
+
+async function viewReservas() {
+  const [orders, counts, settings] = await Promise.all([get(`/orders?status=${orderFilter}`), get('/orders/counts'), get('/settings')]);
+  $('#main').innerHTML = `<div class="row between"><h2>Reservas</h2>
+      <button class="link" id="days">Se guardan ${settings.reserva_dias} días ✎</button></div>
+    <div class="row" style="margin-bottom:.8rem">${Object.entries(ORDER_STATUS).map(([k, [label]]) =>
+      `<button class="btn ${k === orderFilter ? '' : 'secondary'}" data-filter="${k}">${label}${counts[k] ? ` (${counts[k]})` : ''}</button>`).join('')}</div>
+    ${orders.map((o) => {
+      const [label, cls] = ORDER_STATUS[o.status];
+      const open = o.status === 'pendiente' || o.status === 'lista';
+      const wa = o.status === 'lista' && waLink(o.customer_phone,
+        `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ya está lista para retirar. Total: ${money(o.total)}.`);
+      return `<div class="card">
+        <div class="row between"><b>#${o.id} · ${esc(o.customer_name)}</b><span class="tag ${cls}">${label}</span></div>
+        <div class="muted">${esc(o.customer_email)}${o.customer_phone ? ` · ${esc(o.customer_phone)}` : ''}</div>
+        <div class="muted">Reservada ${esc(fmtDateTime(o.created_at))}${open ? ` · vence ${esc(fmtDateTime(o.expires_at))}` : ''}</div>
+        <table style="margin:.5rem 0"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td>
+          <td class="n">×${qtyFmt(i.qty)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+        ${o.note ? `<p>📝 ${esc(o.note)}</p>` : ''}
+        <div class="row between"><span class="total" style="font-size:1.3rem">${money(o.total)}</span>
+          <div class="row">
+            ${o.status === 'pendiente' ? `<button class="btn" data-ready="${o.id}">Marcar lista</button>` : ''}
+            ${wa ? `<a class="btn whatsapp" href="${esc(wa)}" target="_blank" rel="noopener">Avisar por WhatsApp</a>` : ''}
+            ${open ? `<button class="btn" style="background:var(--ok)" data-deliver="${o.id}">Entregar y cobrar</button>
+              <button class="link" data-cancel="${o.id}">cancelar</button>` : ''}
+          </div></div></div>`;
+    }).join('') || '<div class="card muted">No hay reservas en este estado.</div>'}`;
+
+  $('#main').onclick = (e) => {
+    const d = e.target.dataset;
+    if (e.target.id === 'days') {
+      return openForm('Días que se guarda una reserva', `<label>Días<input name="reserva_dias" type="number" min="1" max="60" value="${settings.reserva_dias}" required></label>
+        <p class="muted">Pasado ese plazo la reserva vence y el stock vuelve a estar disponible. Al marcarla como lista, el plazo se renueva.</p>`,
+      async (f) => { await api('PUT', '/settings', f); toast('Guardado'); viewReservas(); });
+    }
+    if (d.filter) { orderFilter = d.filter; return safe(viewReservas); }
+    if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; go('reservas'); });
+    if (d.deliver) {
+      return openForm(`Entregar reserva #${d.deliver}`, `<label>Medio de pago<select name="payment_method">
+          <option>efectivo</option><option>transferencia</option><option>tarjeta</option><option>mercado pago</option></select></label>
+        <p class="muted">Se registra como venta con los precios del momento de la reserva.</p>`,
+      async (f) => { await api('POST', `/orders/${d.deliver}/deliver`, f); toast('Entregada y registrada como venta'); go('reservas'); });
+    }
+    if (d.cancel && confirm('¿Cancelar la reserva? El stock vuelve a estar disponible.'))
+      safe(async () => { await api('POST', `/orders/${d.cancel}/cancel`, {}); toast('Reserva cancelada'); go('reservas'); });
+  };
 }
 
 // ---------- CLIENTES ----------

@@ -134,9 +134,58 @@ async function showCart() {
   $('#reserve', sheet).onclick = () => (state.user ? reserve() : showAccount('Para reservar, ingresá o creá tu cuenta.'));
 }
 
-// Se completa en la rama de reservas.
+const fmtDate = (s) => new Date(s.replace(' ', 'T')).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+const STATUS = {
+  pendiente: ['Pendiente: la estamos preparando', ''],
+  lista: ['¡Lista para retirar!', 'ok'],
+  entregada: ['Entregada', ''],
+  cancelada: ['Cancelada', 'warn'],
+  vencida: ['Vencida', 'warn'],
+};
+
 async function reserve() {
-  toast('Las reservas online estarán disponibles muy pronto.');
+  const btn = $('#reserve', sheet);
+  btn.disabled = true;
+  try {
+    const o = await request('POST', '/api/me/orders', { items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })) });
+    state.cart = [];
+    saveCart();
+    drawCartBar();
+    state.products = await request('GET', '/api/public/products');
+    drawGrid();
+    openSheet(`<h2>¡Reserva #${o.id} confirmada! 🎉</h2>
+      <p>Total a pagar en el local: <b>${money(o.total)}</b></p>
+      <p class="muted">Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</p>
+      <button class="btn big" id="ok">Seguir mirando</button>`);
+    $('#ok', sheet).onclick = () => sheet.close();
+  } catch (e) {
+    btn.disabled = false;
+    if (e.status === 401) { state.user = null; drawAccountButton(); return showAccount('Tu sesión se cerró. Ingresá de nuevo para reservar.'); }
+    toast(e.message, true);
+  }
+}
+
+async function drawMyOrders(box) {
+  const orders = await safe(() => request('GET', '/api/me/orders'));
+  if (!orders) return;
+  box.innerHTML = `<h3>Mis reservas</h3>${orders.map((o) => {
+    const [label, cls] = STATUS[o.status];
+    const open = o.status === 'pendiente' || o.status === 'lista';
+    return `<div class="card"><div class="row between"><b>#${o.id}</b><span class="tag ${cls}">${label}</span></div>
+      <div class="muted">${o.items.map((i) => `${esc(i.name)} ×${qtyFmt(i.qty)}`).join(', ')}</div>
+      <div class="row between"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
+      ${open ? `<button class="link" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
+  }).join('') || '<p class="muted">Todavía no hiciste reservas.</p>'}`;
+  box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {
+    if (!confirm('¿Cancelar esta reserva?')) return;
+    safe(async () => {
+      await request('POST', `/api/me/orders/${b.dataset.cancel}/cancel`, {});
+      toast('Reserva cancelada');
+      state.products = await request('GET', '/api/public/products');
+      drawGrid();
+      drawMyOrders(box);
+    });
+  }));
 }
 
 // ---------- cuenta ----------
@@ -148,8 +197,9 @@ $('#account').onclick = () => showAccount();
 function showAccount(message = '', tab = 'login') {
   if (state.user) {
     openSheet(`<h2>Hola, ${esc(state.user.name)}</h2><p class="muted">${esc(state.user.email)}</p>
-      <div id="accountExtra"></div>
+      <div id="accountExtra"><p class="muted">Cargando reservas…</p></div>
       <button class="btn secondary" id="logout" style="width:100%">Cerrar sesión</button>`);
+    drawMyOrders($('#accountExtra', sheet));
     $('#logout', sheet).onclick = () => safe(async () => {
       await request('POST', '/api/auth/logout', {});
       state.user = null;
