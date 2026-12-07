@@ -1,0 +1,271 @@
+// ---------- utilidades ----------
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (c) => (c / 100).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100) || 0;
+const fromCents = (c) => (c / 100).toFixed(2);
+const qtyFmt = (n) => Number(n.toFixed(3)).toLocaleString('es-AR');
+const todayStr = () => new Date().toLocaleDateString('sv-SE');
+
+async function api(method, path, body) {
+  const res = await fetch('/api' + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Error');
+  return data;
+}
+const get = (p) => api('GET', p);
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ''), 2600);
+}
+async function safe(fn) { try { return await fn(); } catch (e) { toast(e.message, true); } }
+
+const dlg = $('#dlg');
+function openForm(title, html, onSubmit) {
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${html}
+    <div class="row between"><button type="button" class="btn secondary" id="cancel">Cancelar</button><button class="btn">Guardar</button></div></form>`;
+  $('#cancel', dlg).onclick = () => dlg.close();
+  $('form', dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    try { await onSubmit(data); dlg.close(); } catch (err) { toast(err.message, true); }
+  };
+  dlg.showModal();
+}
+
+// ---------- navegación ----------
+const views = { venta: viewVenta, productos: viewProductos, promos: viewPromos, historial: viewHistorial };
+let current = 'venta';
+function go(v) {
+  current = v;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  safe(() => views[v]());
+}
+$('#nav').onclick = (e) => e.target.dataset.view && go(e.target.dataset.view);
+
+// ---------- VENDER ----------
+const cart = []; // { product, qty }
+async function viewVenta() {
+  const products = await get('/products');
+  const main = $('#main');
+  main.innerHTML = `<div class="grid two">
+    <section class="card"><input type="search" id="q" placeholder="Buscar producto o código…" autofocus>
+      <div class="products-pick" id="pick"></div></section>
+    <section class="card"><h2>Venta actual</h2><div id="cartBox"></div></section></div>`;
+  const pick = $('#pick');
+  const draw = () => {
+    const t = $('#q').value.toLowerCase();
+    const list = products.filter((p) => !t || p.name.toLowerCase().includes(t) || (p.code ?? '').toLowerCase().includes(t));
+    pick.innerHTML = list.map((p) => `<button data-id="${p.id}"><b>${esc(p.name)}</b>
+      <span class="muted">${money(p.price)} · stock ${qtyFmt(p.stock)} ${esc(p.unit)}</span></button>`).join('') || '<p class="muted">Sin resultados</p>';
+  };
+  $('#q').oninput = draw; draw();
+  pick.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const product = products.find((p) => p.id === +b.dataset.id);
+    const line = cart.find((l) => l.product.id === product.id);
+    line ? line.qty += 1 : cart.push({ product, qty: 1 });
+    drawCart();
+  };
+  drawCart();
+}
+
+async function drawCart() {
+  const box = $('#cartBox'); if (!box) return;
+  if (!cart.length) { box.innerHTML = '<p class="muted">Tocá un producto para agregarlo.</p>'; return; }
+  let q;
+  try { q = await api('POST', '/sales/quote', { items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })) }); }
+  catch (e) { return toast(e.message, true); }
+  box.innerHTML = `<div class="table-wrap"><table><tbody>${q.items.map((it, i) => `<tr>
+      <td>${esc(it.name)}${it.promo_name ? `<div class="promo">🏷 ${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}
+        <div class="muted">${money(it.unit_price)} c/u</div></td>
+      <td><input class="qty" type="number" min="0.001" step="any" value="${it.qty}" data-i="${i}"></td>
+      <td class="n">${money(it.gross - it.discount)}</td>
+      <td><button class="link" data-rm="${i}">✕</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="muted" style="text-align:right">Subtotal ${money(q.subtotal)} · Descuentos −${money(q.discount)}</div>
+    <div class="total">${money(q.total)}</div>
+    <label>Medio de pago<select id="pay"><option>efectivo</option><option>transferencia</option><option>tarjeta</option><option>mercado pago</option></select></label>
+    <label>Cliente (opcional)<input id="cust"></label>
+    <button class="btn big" id="sell">Cobrar</button>
+    <button class="link" id="clear">Vaciar</button>`;
+  box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
+    const v = parseFloat(inp.value);
+    if (v > 0) cart[+inp.dataset.i].qty = v;
+    drawCart();
+  }));
+  box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { cart.splice(+b.dataset.rm, 1); drawCart(); }));
+  $('#clear').onclick = () => { cart.length = 0; drawCart(); };
+  $('#sell').onclick = () => safe(async () => {
+    const s = await api('POST', '/sales', { items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })), payment_method: $('#pay').value, customer: $('#cust').value });
+    cart.length = 0; toast(`Venta #${s.id} registrada: ${money(s.total)}`); viewVenta();
+  });
+}
+
+// ---------- PRODUCTOS ----------
+async function viewProductos() {
+  const [products, cats] = await Promise.all([get('/products?all=1'), get('/categories')]);
+  $('#main').innerHTML = `<div class="row between"><h2>Productos</h2>
+    <div class="row"><button class="btn secondary" id="cats">Categorías</button><button class="btn" id="new">+ Nuevo</button></div></div>
+    <input type="search" id="q" placeholder="Buscar…" style="margin-bottom:.8rem">
+    <div class="card table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th class="n">Costo</th><th class="n">Precio</th><th class="n">Stock</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div>`;
+  const draw = () => {
+    const t = $('#q').value.toLowerCase();
+    $('#rows').innerHTML = products.filter((p) => !t || (p.name + (p.code ?? '')).toLowerCase().includes(t)).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}">
+      <td>${esc(p.name)}<div class="muted">${esc(p.code ?? '')}</div></td><td>${esc(p.category ?? '—')}</td>
+      <td class="n">${money(p.cost)}</td><td class="n">${money(p.price)}</td>
+      <td class="n"><span class="tag ${p.stock <= p.min_stock ? 'warn' : 'ok'}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></td>
+      <td class="n"><button class="link" data-stock="${p.id}">+stock</button><button class="link" data-edit="${p.id}">editar</button></td></tr>`).join('');
+  };
+  $('#q').oninput = draw; draw();
+  $('#new').onclick = () => productForm(null, cats);
+  $('#cats').onclick = () => categoriesDialog();
+  $('#rows').onclick = (e) => {
+    const id = +(e.target.dataset.edit || e.target.dataset.stock); if (!id) return;
+    const p = products.find((x) => x.id === id);
+    e.target.dataset.edit ? productForm(p, cats) : stockForm(p);
+  };
+}
+
+function productForm(p, cats) {
+  p = p ?? { name: '', code: '', unit: 'u', cost: 0, price: 0, stock: 0, min_stock: 0, active: 1 };
+  openForm(p.id ? 'Editar producto' : 'Nuevo producto', `<div class="fields">
+    <label class="full">Nombre<input name="name" required value="${esc(p.name)}"></label>
+    <label>Código<input name="code" value="${esc(p.code)}"></label>
+    <label>Categoría<select name="category_id"><option value="">—</option>${cats.map((c) => `<option value="${c.id}" ${c.id === p.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label>Costo ($)<input name="cost" inputmode="decimal" value="${fromCents(p.cost)}"></label>
+    <label>Precio ($)<input name="price" inputmode="decimal" required value="${fromCents(p.price)}"></label>
+    <label>Unidad<input name="unit" value="${esc(p.unit)}" placeholder="u, m, kg…"></label>
+    <label>Stock<input name="stock" type="number" step="any" value="${p.stock}"></label>
+    <label>Aviso stock mínimo<input name="min_stock" type="number" step="any" min="0" value="${p.min_stock}"></label>
+    <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>`,
+  async (d) => {
+    const body = { ...d, cost: toCents(d.cost), price: toCents(d.price), active: d.active === '1' };
+    await (p.id ? api('PUT', `/products/${p.id}`, body) : api('POST', '/products', body));
+    toast('Producto guardado'); viewProductos();
+  });
+}
+
+function stockForm(p) {
+  openForm(`Ingreso de stock: ${p.name}`, `<p class="muted">Stock actual: ${qtyFmt(p.stock)} ${esc(p.unit)}. Usá un número negativo para descontar.</p>
+    <label>Cantidad a sumar<input name="delta" type="number" step="any" required autofocus></label>`,
+  async (d) => { await api('POST', `/products/${p.id}/stock`, { delta: d.delta }); toast('Stock actualizado'); viewProductos(); });
+}
+
+async function categoriesDialog() {
+  const draw = async () => {
+    const cats = await get('/categories');
+    dlg.innerHTML = `<h2>Categorías</h2><ul>${cats.map((c) => `<li>${esc(c.name)} <button class="link" data-del="${c.id}">borrar</button></li>`).join('') || '<li class="muted">Todavía no hay.</li>'}</ul>
+      <form id="cf" class="row"><input name="name" placeholder="Nueva categoría" required style="flex:1"><button class="btn">Agregar</button></form>
+      <p><button class="btn secondary" id="close">Cerrar</button></p>`;
+    $('#close', dlg).onclick = () => { dlg.close(); viewProductos(); };
+    $('#cf', dlg).onsubmit = (e) => { e.preventDefault(); safe(async () => { await api('POST', '/categories', { name: new FormData(e.target).get('name') }); draw(); }); };
+    dlg.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => safe(async () => { await api('DELETE', `/categories/${b.dataset.del}`); draw(); })));
+  };
+  await draw(); dlg.showModal();
+}
+
+// ---------- PROMOCIONES ----------
+const KIND = { percent: 'Descuento %', fixed: 'Descuento $ por unidad', nxm: 'Llevá N, pagá M' };
+function promoDesc(p, products, cats) {
+  const what = p.kind === 'percent' ? `${p.value}% OFF` : p.kind === 'fixed' ? `${money(p.value)} menos por unidad` : `${p.buy_qty}x${p.pay_qty}`;
+  const where = p.scope === 'all' ? 'todos los productos' : p.scope === 'category' ? `categoría ${cats.find((c) => c.id === p.target_id)?.name ?? '?'}` : products.find((x) => x.id === p.target_id)?.name ?? '?';
+  const min = p.kind !== 'nxm' && p.min_qty > 1 ? ` · desde ${qtyFmt(p.min_qty)} unidades` : '';
+  return `${what} en ${where}${min}`;
+}
+function promoState(p) {
+  const t = todayStr();
+  if (!p.active) return ['Pausada', ''];
+  if (p.ends_on && t > p.ends_on) return ['Vencida', 'warn'];
+  if (p.starts_on && t < p.starts_on) return ['Programada', ''];
+  return ['Vigente', 'ok'];
+}
+
+async function viewPromos() {
+  const [promos, products, cats] = await Promise.all([get('/promotions'), get('/products'), get('/categories')]);
+  $('#main').innerHTML = `<div class="row between"><h2>Promociones</h2><button class="btn" id="new">+ Nueva</button></div>
+    <p class="muted">Se aplican solas al vender. Si un producto tiene varias promociones, se usa la que más descuenta (no se suman).</p>
+    ${promos.map((p) => { const [s, c] = promoState(p); return `<div class="card row between">
+      <div><b>${esc(p.name)}</b> <span class="tag ${c}">${s}</span><div class="muted">${esc(promoDesc(p, products, cats))}${p.starts_on || p.ends_on ? ` · ${esc(p.starts_on ?? '…')} → ${esc(p.ends_on ?? '…')}` : ''}</div></div>
+      <div><button class="link" data-toggle="${p.id}">${p.active ? 'pausar' : 'activar'}</button><button class="link" data-edit="${p.id}">editar</button><button class="link" data-del="${p.id}">borrar</button></div></div>`; }).join('') || '<div class="card muted">Todavía no hay promociones.</div>'}`;
+  $('#new').onclick = () => promoForm(null, products, cats);
+  $('#main').onclick = (e) => {
+    const d = e.target.dataset, id = +(d.edit || d.del || d.toggle); if (!id) return;
+    const p = promos.find((x) => x.id === id);
+    if (d.edit) promoForm(p, products, cats);
+    if (d.del && confirm(`¿Borrar "${p.name}"?`)) safe(async () => { await api('DELETE', `/promotions/${id}`); viewPromos(); });
+    if (d.toggle) safe(async () => { await api('PUT', `/promotions/${id}`, { ...p, active: !p.active }); viewPromos(); });
+  };
+}
+
+function promoForm(p, products, cats) {
+  p = p ?? { name: '', kind: 'percent', value: 10, buy_qty: 3, pay_qty: 2, min_qty: 1, scope: 'all', target_id: null, starts_on: '', ends_on: '', active: 1 };
+  const valueShown = p.kind === 'fixed' ? fromCents(p.value) : p.value;
+  openForm(p.id ? 'Editar promoción' : 'Nueva promoción', `<div class="fields">
+    <label class="full">Nombre<input name="name" required value="${esc(p.name)}" placeholder="Ej: Liquidación de lanas"></label>
+    <label class="full">Tipo<select name="kind" id="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === p.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label id="fValue">Valor (% o $)<input name="value" inputmode="decimal" value="${valueShown}"></label>
+    <label id="fMin">Desde cantidad<input name="min_qty" type="number" step="any" min="0.001" value="${p.min_qty}"></label>
+    <label id="fBuy">Llevás<input name="buy_qty" type="number" min="2" value="${p.buy_qty}"></label>
+    <label id="fPay">Pagás<input name="pay_qty" type="number" min="1" value="${p.pay_qty}"></label>
+    <label>Aplica a<select name="scope" id="scope"><option value="all">Todo</option><option value="category" ${p.scope === 'category' ? 'selected' : ''}>Una categoría</option><option value="product" ${p.scope === 'product' ? 'selected' : ''}>Un producto</option></select></label>
+    <label id="fTarget">Cuál<select name="target_id" id="target"></select></label>
+    <label>Desde (opcional)<input name="starts_on" type="date" value="${esc(p.starts_on ?? '')}"></label>
+    <label>Hasta (opcional)<input name="ends_on" type="date" value="${esc(p.ends_on ?? '')}"></label></div>`,
+  async (d) => {
+    const body = { ...d, active: p.id ? !!p.active : true, value: d.kind === 'fixed' ? toCents(d.value) : d.value };
+    await (p.id ? api('PUT', `/promotions/${p.id}`, body) : api('POST', '/promotions', body));
+    toast('Promoción guardada'); viewPromos();
+  });
+  const sync = () => {
+    const k = $('#kind').value, s = $('#scope').value;
+    $('#fValue').hidden = k === 'nxm'; $('#fMin').hidden = k === 'nxm';
+    $('#fBuy').hidden = $('#fPay').hidden = k !== 'nxm';
+    $('#fTarget').hidden = s === 'all';
+    const items = s === 'category' ? cats : products;
+    $('#target').innerHTML = items.map((i) => `<option value="${i.id}" ${i.id === p.target_id ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
+  };
+  $('#kind').onchange = $('#scope').onchange = sync; sync();
+}
+
+// ---------- VENTAS / RESUMEN ----------
+async function viewHistorial() {
+  const main = $('#main');
+  main.innerHTML = `<div class="row between"><h2>Ventas</h2><div class="row">
+    <input type="date" id="from" value="${todayStr()}"><input type="date" id="to" value="${todayStr()}"></div></div>
+    <div id="rep"></div>`;
+  const load = () => safe(async () => {
+    const from = $('#from').value, to = $('#to').value;
+    const [r, sales] = await Promise.all([get(`/report?from=${from}&to=${to}`), get(`/sales?from=${from}&to=${to}`)]);
+    $('#rep').innerHTML = `<div class="stats">
+      <div class="stat"><span class="muted">Ventas</span><b>${r.sales}</b></div>
+      <div class="stat"><span class="muted">Ingresos</span><b>${money(r.revenue)}</b></div>
+      <div class="stat"><span class="muted">Ganancia estimada</span><b>${money(r.profit)}</b></div>
+      <div class="stat"><span class="muted">Descontado en promos</span><b>${money(r.discounts)}</b></div></div>
+      <div class="grid two"><div>
+      <div class="card table-wrap"><h3>Detalle</h3><table><thead><tr><th>#</th><th>Fecha</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
+      ${sales.map((s) => `<tr style="${s.voided ? 'opacity:.5;text-decoration:line-through' : ''}"><td>${s.id}</td><td>${esc(s.created_at)}${s.customer ? `<div class="muted">${esc(s.customer)}</div>` : ''}</td>
+        <td>${esc(s.payment_method)}</td><td class="n">${money(s.total)}</td>
+        <td class="n"><button class="link" data-view="${s.id}">ver</button>${s.voided ? '' : `<button class="link" data-void="${s.id}">anular</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin ventas en el período.</td></tr>'}
+      </tbody></table></div></div><div>
+      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="row between"><span>${esc(t.name)} <span class="muted">×${qtyFmt(t.qty)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="row between"><span>${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>⚠ Stock bajo</h3>${r.lowStock.map((p) => `<div class="row between"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
+    $('#rep').onclick = (e) => {
+      const d = e.target.dataset;
+      if (d.view) safe(async () => {
+        const s = await get(`/sales/${d.view}`);
+        dlg.innerHTML = `<h2>Venta #${s.id}</h2><table><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td><td class="n">${qtyFmt(i.qty)} × ${money(i.unit_price)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+          <div class="total">${money(s.total)}</div><p><button class="btn secondary" id="close">Cerrar</button></p>`;
+        $('#close', dlg).onclick = () => dlg.close(); dlg.showModal();
+      });
+      if (d.void && confirm('¿Anular la venta? Se devuelve el stock.')) safe(async () => { await api('POST', `/sales/${d.void}/void`); toast('Venta anulada'); load(); });
+    };
+  });
+  $('#from').onchange = $('#to').onchange = load; load();
+}
+
+go('venta');
