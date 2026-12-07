@@ -50,3 +50,25 @@ export function hueFor(text) {
   for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return h;
 }
+
+// Achica la foto en el celular antes de subirla: máximo 1200 px, WebP (o JPEG si el navegador no soporta WebP).
+export async function shrinkImage(file, max = 1200) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const toBlob = (type) => new Promise((r) => canvas.toBlob(r, type, 0.82));
+  const webp = await toBlob('image/webp');
+  return webp?.type === 'image/webp' ? webp : toBlob('image/jpeg');
+}
+
+// Sube una foto directo a R2: el servidor da la URL firmada (ask) y después se confirma la clave (confirm).
+export async function uploadImage(file, ask, confirm, max) {
+  const blob = await shrinkImage(file, max);
+  const { key, upload_url } = await ask({ content_type: blob.type, size: blob.size });
+  const up = await fetch(upload_url, { method: 'PUT', headers: { 'content-type': blob.type }, body: blob });
+  if (!up.ok) throw new Error('No se pudo subir la foto');
+  return confirm(key);
+}

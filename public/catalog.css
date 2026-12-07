@@ -164,10 +164,27 @@ dialog.sheet { width: min(560px, calc(100vw - 2rem)); }
 .tabs { display: flex; gap: 4px; padding: 4px; margin: .4rem 0 1.25rem; background: var(--surface-2); border-radius: var(--r); }
 .tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-weight: 650; font-size: .92rem; }
 .tabs button.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
-.profile { display: flex; align-items: center; gap: .85rem; margin-bottom: 1.25rem; clear: both; }
+.profile {
+  display: flex; align-items: center; gap: .85rem; width: 100%; margin-bottom: 1.25rem; padding: .25rem 2.75rem .25rem 0; clear: both;
+  background: none; border: 0; border-radius: var(--r); color: inherit; text-align: left; font: inherit;
+}
+.profile > div { min-width: 0; }
 .profile .avatar { width: 52px; height: 52px; font-size: 1.25rem; }
-.profile h2 { margin: 0; font-size: 1.3rem; }
+.profile h2 { margin: 0; font-size: 1.3rem; padding-right: 0 !important; }
 .profile .muted { margin: .1rem 0 0; overflow-wrap: anywhere; }
+.profile .link-text { display: inline-flex; align-items: center; gap: .3rem; margin-top: .3rem; color: var(--brand); font-size: .88rem; font-weight: 650; }
+.profile .link-text svg.i { width: 15px; height: 15px; }
+img.avatar { object-fit: cover; background: var(--surface-2); }
+.avatar.xs { width: 24px; height: 24px; margin: -2px 0; font-size: .75rem; }
+.avatar.lg { width: 96px; height: 96px; font-size: 2.2rem; font-family: var(--font-display); font-weight: 500; }
+#accountIcon { display: inline-flex; }
+
+/* Mi perfil */
+.profile-photo { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin: .5rem 0 1.4rem; }
+.photo-actions { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.photo-actions label.btn { color: var(--ink); }
+#profileForm input:disabled { background: var(--surface-2); color: var(--muted); }
+#profileForm .btn.secondary { margin-top: .6rem; }
 .orders h3 { margin: 0 0 .7rem; font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .order-card { border: 1px solid var(--line); border-radius: var(--r); padding: .9rem 1rem; margin-bottom: .7rem; }
 .order-card .muted { margin: .35rem 0; }

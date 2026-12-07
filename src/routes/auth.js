@@ -1,11 +1,14 @@
 import { createLimiter, publicUser } from '../auth.js';
+import { createImages } from '../images.js';
 
-export function authRoutes(auth) {
+export function authRoutes(auth, r2) {
   const limit = createLimiter(10, 15 * 60 * 1000);
+  const images = createImages(r2);
+  const toPublic = (u) => publicUser(u, images.url);
 
   const startSession = (ctx, user) => {
     ctx.setSession(auth.createSession(user.id));
-    return publicUser(user);
+    return toPublic(auth.getUser(user.id));
   };
 
   return [
@@ -23,6 +26,6 @@ export function authRoutes(auth) {
       ctx.setSession(null);
       return { ok: true };
     }],
-    ['GET', '/me', (ctx) => ({ user: publicUser(ctx.user) })],
+    ['GET', '/me', (ctx) => ({ user: toPublic(ctx.user) })],
   ];
 }

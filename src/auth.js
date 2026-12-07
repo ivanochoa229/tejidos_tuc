@@ -35,22 +35,55 @@ export const password = (v) => {
   return v;
 };
 
-export const publicUser = (u) => u && { id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role };
+// Celular opcional: se guarda como lo escribió, pero tiene que tener entre 6 y 15 dígitos.
+export const phone = (v) => {
+  const p = str(v, 'celular', { required: false, max: 30 });
+  if (p && !/^\+?[\d\s().-]+$/.test(p)) throw bad('Celular inválido');
+  const digits = p?.replace(/\D/g, '').length ?? 0;
+  if (p && (digits < 6 || digits > 15)) throw bad('Celular inválido');
+  return p;
+};
+
+// imageUrl convierte avatar_key en la URL pública de la foto (null si no hay R2).
+export const publicUser = (u, imageUrl = () => null) => u && {
+  id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role, avatar_url: imageUrl(u.avatar_key),
+};
 
 export function createAuth(db) {
   const q = (sql) => db.prepare(sql);
 
-  async function createUser({ email: e, password: p, name, phone, role = 'customer' }) {
+  async function createUser({ email: e, password: p, name, phone: ph, role = 'customer' }) {
     const hash = await hashPassword(password(p));
     try {
       const { lastInsertRowid } = q('INSERT INTO users (email, name, phone, password_hash, role) VALUES (?,?,?,?,?)')
-        .run(email(e), str(name, 'nombre', { max: 100 }), str(phone, 'teléfono', { required: false, max: 30 }), hash, role);
-      return publicUser(q('SELECT * FROM users WHERE id=?').get(Number(lastInsertRowid)));
+        .run(email(e), str(name, 'nombre', { max: 100 }), phone(ph), hash, role);
+      return publicUser(getUser(Number(lastInsertRowid)));
     } catch (err) {
       if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'Ya existe una cuenta con ese email');
       throw err;
     }
   }
+
+  const getUser = (id) => q('SELECT * FROM users WHERE id=?').get(id) ?? null;
+
+  // Datos que el usuario edita desde "Mi perfil". Cambiar el email (con el que se ingresa)
+  // pide la contraseña actual, por si alguien encuentra la sesión abierta.
+  async function updateProfile(userId, { email: e, phone: ph, current_password }) {
+    const user = getUser(userId);
+    if (!user) throw new HttpError(404, 'No encontrado');
+    const newEmail = e === undefined ? user.email : email(e);
+    if (newEmail !== user.email && !(await verifyPassword(String(current_password ?? ''), user.password_hash)))
+      throw new HttpError(403, 'Para cambiar el email, ingresá tu contraseña actual');
+    try {
+      q('UPDATE users SET email=?, phone=? WHERE id=?').run(newEmail, ph === undefined ? user.phone : phone(ph), userId);
+    } catch (err) {
+      if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'Ya existe una cuenta con ese email');
+      throw err;
+    }
+    return getUser(userId);
+  }
+
+  const setAvatar = (userId, key) => q('UPDATE users SET avatar_key=? WHERE id=?').run(key, userId);
 
   async function setPassword(userId, p) {
     const r = q('UPDATE users SET password_hash=? WHERE id=?').run(await hashPassword(password(p)), userId);
@@ -80,7 +113,7 @@ export function createAuth(db) {
 
   const deleteSession = (token) => token && q('DELETE FROM sessions WHERE token_hash=?').run(sha256(token));
 
-  return { createUser, setPassword, checkCredentials, createSession, userFromToken, deleteSession };
+  return { createUser, getUser, updateProfile, setAvatar, setPassword, checkCredentials, createSession, userFromToken, deleteSession };
 }
 
 // Límite de intentos por clave (IP) en una ventana de tiempo.

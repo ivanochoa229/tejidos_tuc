@@ -168,6 +168,9 @@ const MIGRATIONS = [
   CREATE INDEX stock_movements_product ON stock_movements(product_id, id);
   INSERT INTO stock_movements (product_id, kind, qty, unit, unit_cost, stock_after)
     SELECT id, 'inicial', stock, unit, cost, stock FROM products WHERE stock <> 0;`,
+
+  // Foto de perfil del usuario: clave del objeto en R2.
+  `ALTER TABLE users ADD COLUMN avatar_key TEXT;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {
