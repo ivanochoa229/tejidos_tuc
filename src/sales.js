@@ -1,0 +1,87 @@
+import { tx } from './db.js';
+import { bad, notFound, num, int, str } from './http.js';
+import { priceLines } from './promos.js';
+
+// Lógica de ventas compartida por el panel (punto de venta) y, más adelante, las reservas.
+export function createSales(db) {
+  const q = (sql) => db.prepare(sql);
+  const productSql = `SELECT p.*, c.name AS category FROM products p
+                      LEFT JOIN categories c ON c.id = p.category_id`;
+
+  const getProduct = (id) => {
+    const p = q(`${productSql} WHERE p.id = ?`).get(id);
+    if (!p) throw notFound();
+    return p;
+  };
+  const allPromos = () => q('SELECT * FROM promotions ORDER BY active DESC, id DESC').all();
+
+  // Calcula precios y promociones de una lista de { product_id, qty }.
+  function quote(items) {
+    if (!Array.isArray(items) || !items.length) throw bad('La venta no tiene productos');
+    const lines = items.map((it) => {
+      const product = getProduct(int(it.product_id, 'producto'));
+      if (!product.active) throw bad(`"${product.name}" está inactivo`);
+      return { product, qty: num(it.qty, 'cantidad', { min: 0.001 }) };
+    });
+    const priced = priceLines(lines, allPromos());
+    const subtotal = priced.reduce((s, l) => s + l.gross, 0);
+    const discount = priced.reduce((s, l) => s + l.discount, 0);
+    return { priced, subtotal, discount, total: subtotal - discount };
+  }
+
+  const publicQuote = (r) => ({
+    subtotal: r.subtotal, discount: r.discount, total: r.total,
+    items: r.priced.map((l) => ({
+      product_id: l.product.id, name: l.product.name, qty: l.qty,
+      unit_price: l.unit_price, gross: l.gross, discount: l.discount, promo_name: l.promo_name,
+    })),
+  });
+
+  function getSale(id) {
+    const sale = q('SELECT * FROM sales WHERE id=?').get(id);
+    if (!sale) throw notFound();
+    return { ...sale, items: q('SELECT * FROM sale_items WHERE sale_id=?').all(id) };
+  }
+
+  // Guarda una venta con precios ya calculados. Debe llamarse dentro de tx().
+  // lines: [{ product_id, name, qty, unit_price, unit_cost, discount, promo_name }]
+  function recordSale({ customer, payment_method, lines }, { deductStock = true } = {}) {
+    const subtotal = lines.reduce((s, l) => s + Math.round(l.qty * l.unit_price), 0);
+    const discount = lines.reduce((s, l) => s + l.discount, 0);
+    const { lastInsertRowid } = q(`INSERT INTO sales (customer, payment_method, subtotal, discount, total)
+                                   VALUES (?,?,?,?,?)`)
+      .run(customer ?? null, payment_method || 'efectivo', subtotal, discount, subtotal - discount);
+    const id = Number(lastInsertRowid);
+    for (const l of lines) {
+      q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit_price, unit_cost, discount, promo_name)
+         VALUES (?,?,?,?,?,?,?,?)`)
+        .run(id, l.product_id, l.name, l.qty, l.unit_price, l.unit_cost, l.discount, l.promo_name ?? null);
+      if (deductStock) q('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.product_id);
+    }
+    return id;
+  }
+
+  function createSale(b) {
+    const payment_method = str(b.payment_method, 'medio de pago', { required: false });
+    const customer = str(b.customer, 'cliente', { required: false });
+    const r = quote(b.items);
+    const lines = r.priced.map((l) => ({
+      product_id: l.product.id, name: l.product.name, qty: l.qty, unit_price: l.unit_price,
+      unit_cost: l.product.cost, discount: l.discount, promo_name: l.promo_name,
+    }));
+    return getSale(tx(db, () => recordSale({ customer, payment_method, lines })));
+  }
+
+  function voidSale(id) {
+    const sale = getSale(id);
+    if (sale.voided) throw bad('La venta ya está anulada');
+    tx(db, () => {
+      q('UPDATE sales SET voided=1 WHERE id=?').run(id);
+      for (const it of sale.items)
+        if (it.product_id) q('UPDATE products SET stock = stock + ? WHERE id=?').run(it.qty, it.product_id);
+    });
+    return getSale(id);
+  }
+
+  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, recordSale, createSale, voidSale };
+}

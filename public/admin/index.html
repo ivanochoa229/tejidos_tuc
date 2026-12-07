@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#a8325e">
+<title>Tejidos TUC · Panel</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="admin">
+<header>
+  <h1>🧵 Tejidos TUC</h1>
+  <a href="/" target="_blank" rel="noopener" class="head-link">Ver catálogo ↗</a>
+</header>
+<nav id="nav" class="tabbar" hidden>
+  <button data-view="venta"><span class="ico">🛒</span>Vender</button>
+  <button data-view="reservas"><span class="ico">📦</span>Reservas<span id="pendingBadge" class="nav-badge" hidden></span></button>
+  <button data-view="productos"><span class="ico">🧶</span>Productos</button>
+  <button data-view="historial"><span class="ico">📊</span>Ventas</button>
+  <button data-view="mas"><span class="ico">☰</span>Más</button>
+</nav>
+<main id="main"></main>
+<dialog id="dlg"></dialog>
+<div id="toast"></div>
+<script type="module" src="/admin/app.js"></script>
+</body>
+</html>

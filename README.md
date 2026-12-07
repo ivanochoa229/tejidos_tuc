@@ -1,2 +1,64 @@
-# tejidos_tuc
-This is a proyect to managment a personal family business easily.
+# Tejidos TUC
+
+App web para gestionar una mercería: productos y stock, ventas, promociones y reportes.
+
+Hecha con Node.js 22.13+ y sin dependencias: SQLite viene integrado en Node y el frontend es JS puro. No hace falta `npm install`.
+
+```bash
+npm start        # http://localhost:3000
+npm run dev      # reinicia al guardar cambios
+npm test
+```
+
+Las variables de entorno están en `.env.example`. Para cargarlas: `node --env-file=.env src/server.js`.
+
+## Fotos (Cloudflare R2)
+
+Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 px, WebP) y la sube **directo** al bucket de R2 con una URL firmada que genera el servidor. Sin las variables `R2_*` la app funciona igual, pero sin fotos.
+
+1. En Cloudflare, crear un bucket de R2 y habilitar el acceso público: dominio propio o `r2.dev`. Esa URL va en `R2_PUBLIC_URL`.
+2. Crear un token de API de R2 con permiso **Object Read & Write** sobre ese bucket. Eso da `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY`. `R2_ACCOUNT_ID` figura en el panel de R2.
+3. En *Settings → CORS policy* del bucket, permitir las subidas desde el dominio de la app:
+   ```json
+   [{ "AllowedOrigins": ["https://tu-dominio.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   ```
+
+## Usuarios
+
+- **Administrador**: entra al panel en `/admin/`. Se crea desde la consola:
+  ```bash
+  npm run create-admin -- mama@ejemplo.com "Nombre"
+  ```
+  Si el email ya existe, le cambia la contraseña y le da rol admin.
+- **Clientes**: se registran con email y contraseña. Si olvidan la clave, el admin pone una nueva desde *Clientes* en el panel.
+
+Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly que dura 30 días. Los intentos de login están limitados.
+
+El panel está pensado para el celular: tiene una barra de pestañas abajo y, en *Vender*, el carrito se abre desde la barra con el total. En pantallas grandes, las pestañas van arriba y el carrito queda al costado.
+
+## Reservas
+
+1. El cliente arma el pedido en el catálogo y reserva (requiere cuenta). El stock queda apartado.
+2. En *Reservas*, el admin la marca como **lista** (eso renueva el plazo) y le avisa por WhatsApp con un toque.
+3. Al retirar, **Entregar y cobrar** registra la venta con los precios del momento en que reservó.
+
+Si no se retira en el plazo configurado (3 días por defecto, editable en *Reservas*), la reserva vence y el stock vuelve. El cliente o el admin también pueden cancelarla. Cada cliente puede tener como máximo 5 reservas abiertas.
+
+## Estructura
+
+- `src/server.js`: servidor HTTP, cookies y archivos estáticos
+- `src/router.js`: router mínimo con permisos por prefijo
+- `src/routes/`: rutas de la API (`auth`, `admin`, `public`, `me`)
+- `src/auth.js`: usuarios, contraseñas y sesiones
+- `src/sales.js`: cálculo y registro de ventas
+- `src/orders.js`: reservas
+- `src/r2.js`: URLs firmadas (AWS SigV4) para Cloudflare R2
+- `src/db.js`: esquema SQLite con migraciones (`PRAGMA user_version`)
+- `src/promos.js`: cálculo de promociones (porcentaje, monto fijo, NxM)
+- `public/`: catálogo público para clientes (en `/`, pensado para celular)
+- `public/admin/`: panel de gestión (en `/admin/`)
+- `test/`: tests con `node:test`
+
+Los importes se guardan en centavos (enteros) y las cantidades admiten decimales, para vender por metro.
+
+La versión anterior en Spring Boot/Java está en el historial de git.
