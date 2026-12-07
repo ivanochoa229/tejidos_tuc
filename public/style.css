@@ -431,6 +431,8 @@ tr.inactive td > * { opacity: .55; }
 .stat.hl { background: var(--ink); border-color: var(--ink); }
 .stat.hl .label { color: rgba(255, 255, 255, .65); }
 .stat.hl b { color: #fff; }
+.stat .sub { display: block; margin-top: .15rem; color: var(--muted); font-size: .78rem; }
+.muted.small { font-size: .8rem; }
 .kv { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
 .kv:last-child { border-bottom: 0; }
 .kv b { font-variant-numeric: tabular-nums; white-space: nowrap; }
