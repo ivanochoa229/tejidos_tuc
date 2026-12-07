@@ -1,4 +1,4 @@
-import { $, esc, money, qtyFmt, amount, request, toast, safe } from '/lib.js';
+import { $, esc, money, qtyFmt, amount, request, toast, safe, uploadImage } from '/lib.js';
 import { UNITS, compatible, convert, convertPrice } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -97,6 +97,7 @@ function viewMas() {
     <button data-go="promos"><span class="ico">${icon('tag')}</span>Promociones${chev}</button>
     <button data-go="clientes"><span class="ico">${icon('users')}</span>Clientes${chev}</button>
     <a href="/?catalogo" target="_blank" rel="noopener"><span class="ico">${icon('bag')}</span>Ver catálogo${icon('external', 'chev')}</a>
+    <a href="/?catalogo#perfil"><span class="ico">${icon('user')}</span>Mi perfil${chev}</a>
     <button id="logout" class="danger"><span class="ico">${icon('logout')}</span>Cerrar sesión</button></div>`;
   $('#main').onclick = (e) => {
     const b = e.target.closest('button');
@@ -312,19 +313,6 @@ function productForm(p, cats) {
 }
 
 // ---------- fotos (se suben directo a Cloudflare R2) ----------
-// Achica la foto en el celular antes de subirla: máximo 1200 px, WebP (o JPEG si el navegador no soporta WebP).
-async function shrinkImage(file, max = 1200) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  const toBlob = (type) => new Promise((r) => canvas.toBlob(r, type, 0.82));
-  const webp = await toBlob('image/webp');
-  return webp?.type === 'image/webp' ? webp : toBlob('image/jpeg');
-}
-
 async function photoDialog(p) {
   const { images } = await get('/config');
   if (!images) return toast('Las fotos todavía no están configuradas en el servidor (Cloudflare R2).', true);
@@ -342,11 +330,7 @@ async function photoDialog(p) {
     const file = e.target.files[0];
     if (!file) return;
     $('#photoBox', dlg).innerHTML = '<p class="muted">Subiendo foto…</p>';
-    const blob = await shrinkImage(file);
-    const { key, upload_url } = await api('POST', `/products/${p.id}/image-upload`, { content_type: blob.type, size: blob.size });
-    const up = await fetch(upload_url, { method: 'PUT', headers: { 'content-type': blob.type }, body: blob });
-    if (!up.ok) throw new Error('No se pudo subir la foto');
-    await api('PUT', `/products/${p.id}/image`, { key });
+    await uploadImage(file, (b) => api('POST', `/products/${p.id}/image-upload`, b), (key) => api('PUT', `/products/${p.id}/image`, { key }));
     dlg.close(); toast('Foto guardada'); viewProductos();
   });
   showDlg();

@@ -1,4 +1,4 @@
-import { $, esc, money, amount, request, toast, safe, hueFor } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage } from '/lib.js';
 import { UNITS } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -220,19 +220,29 @@ async function drawMyOrders(box) {
 }
 
 // ---------- cuenta ----------
+const firstName = (u) => u.name.split(' ')[0];
+// Foto de perfil, o la inicial del nombre si no tiene.
+const avatarHtml = (u, cls = '') => u.avatar_url
+  ? `<img class="avatar ${cls}" src="${esc(u.avatar_url)}" alt="">`
+  : `<span class="avatar ${cls}">${esc(u.name.trim()[0]?.toUpperCase() ?? '')}</span>`;
+
 function drawAccountButton() {
-  $('#accountName').textContent = state.user ? state.user.name.split(' ')[0] : 'Ingresar';
+  $('#accountName').textContent = state.user ? firstName(state.user) : 'Ingresar';
   $('#account').classList.toggle('in', !!state.user);
+  $('#accountIcon').innerHTML = state.user?.avatar_url ? avatarHtml(state.user, 'xs') : icon('user');
 }
 $('#account').onclick = () => showAccount();
 
 function showAccount(message = '', tab = 'login') {
   if (state.user) {
-    openSheet(`<div class="profile"><span class="avatar">${esc(state.user.name.trim()[0]?.toUpperCase() ?? '')}</span>
-        <div><h2>${esc(state.user.name)}</h2><p class="muted">${esc(state.user.email)}</p></div></div>
-      ${state.user.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
+    const u = state.user;
+    openSheet(`<button class="profile" id="toProfile" aria-label="Mi perfil">${avatarHtml(u)}
+        <div><h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}${u.phone ? ` · ${esc(u.phone)}` : ''}</p>
+          <span class="link-text">${icon('edit')}Mi perfil</span></div></button>
+      ${u.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
       <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
       <button class="btn secondary block" id="logout">${icon('logout')}Cerrar sesión</button>`);
+    $('#toProfile', sheet).onclick = showProfile;
     drawMyOrders($('#accountExtra', sheet));
     $('#logout', sheet).onclick = () => safe(async () => {
       await request('POST', '/api/auth/logout', {});
@@ -263,10 +273,68 @@ function showAccount(message = '', tab = 'login') {
       state.user = await request('POST', `/api/auth/${isLogin ? 'login' : 'register'}`, Object.fromEntries(new FormData(e.target)));
       if (state.user.role === 'admin') return location.replace('/'); // el inicio del admin es el panel
       drawAccountButton();
-      toast(`¡Hola, ${state.user.name.split(' ')[0]}!`);
+      toast(`¡Hola, ${firstName(state.user)}!`);
       state.cart.length ? showCart() : sheet.close();
     });
   };
+}
+
+// Mi perfil: el email, el celular y la foto se pueden cambiar; todo es opcional salvo el email,
+// que es con el que se ingresa. Cambiarlo pide la contraseña actual.
+async function showProfile() {
+  const settings = await safe(() => request('GET', '/api/me/settings'));
+  if (!settings) return;
+  const u = state.user;
+  const saved = (user, msg) => {
+    state.user = user;
+    drawAccountButton();
+    toast(msg);
+    showProfile();
+  };
+  openSheet(`<h2>Mi perfil</h2>
+    <div class="profile-photo">${avatarHtml(u, 'lg')}
+      ${settings.images ? `<div class="photo-actions">
+        <label class="btn secondary">${icon('camera')}${u.avatar_url ? 'Cambiar foto' : 'Agregar foto'}<input type="file" accept="image/*" id="photo" hidden></label>
+        ${u.avatar_url ? `<button type="button" class="link danger" id="rmPhoto">${icon('trash')}Quitar</button>` : ''}</div>` : ''}</div>
+    <form id="profileForm">
+      <label>Nombre<input value="${esc(u.name)}" disabled></label>
+      <label>Email<input name="email" type="email" autocomplete="email" autocapitalize="off" required value="${esc(u.email)}"></label>
+      <label id="pwField" hidden>Contraseña actual <span class="muted">(para cambiar el email)</span>
+        <input name="current_password" type="password" autocomplete="current-password"></label>
+      <label>Celular <span class="muted">(opcional, para avisarte cuando tu pedido esté listo)</span>
+        <input name="phone" type="tel" autocomplete="tel" inputmode="tel" value="${esc(u.phone ?? '')}"></label>
+      <button class="btn big">Guardar cambios</button>
+      <button type="button" class="btn secondary block" id="back">Volver</button>
+    </form>`);
+  const form = $('#profileForm', sheet);
+  const pw = $('#pwField', sheet);
+  form.email.oninput = () => {
+    const changed = form.email.value.trim().toLowerCase() !== u.email;
+    pw.hidden = !changed;
+    form.current_password.required = changed;
+  };
+  $('#back', sheet).onclick = () => showAccount();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const btn = $('.btn.big', form);
+    btn.disabled = true;
+    safe(async () => saved(await request('PUT', '/api/me/profile', Object.fromEntries(new FormData(form))), 'Perfil actualizado'))
+      .finally(() => (btn.disabled = false));
+  };
+  $('#rmPhoto', sheet)?.addEventListener('click', () =>
+    safe(async () => saved(await request('DELETE', '/api/me/avatar'), 'Foto quitada')));
+  $('#photo', sheet)?.addEventListener('change', (e) => safe(async () => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('.photo-actions', sheet).innerHTML = '<p class="muted">Subiendo foto…</p>';
+    try {
+      saved(await uploadImage(file, (b) => request('POST', '/api/me/avatar-upload', b),
+        (key) => request('PUT', '/api/me/avatar', { key }), 600), 'Foto guardada');
+    } catch (err) {
+      showProfile();
+      throw err;
+    }
+  }));
 }
 
 // ---------- inicio ----------
@@ -284,5 +352,10 @@ async function init() {
   drawChips();
   drawGrid();
   drawCartBar();
+  // Enlace directo a Mi perfil (lo usa el panel del admin).
+  if (location.hash === '#perfil') {
+    history.replaceState(null, '', location.pathname + location.search);
+    state.user ? showProfile() : showAccount('Ingresá para ver tu perfil.');
+  }
 }
 safe(init);

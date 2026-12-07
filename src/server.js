@@ -42,9 +42,9 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
   const sales = createSales(db);
   const orders = createOrders(db, sales);
   const router = createRouter();
-  router.mount('/api/auth', authRoutes(auth));
+  router.mount('/api/auth', authRoutes(auth, r2));
   router.mount('/api/public', publicRoutes(db, sales, r2));
-  router.mount('/api/me', meRoutes(orders), requireUser);
+  router.mount('/api/me', meRoutes(orders, auth, r2), requireUser);
   router.mount('/api/gestion', adminRoutes(db, sales, auth, orders, r2), requireAdmin);
 
   // Vence reservas vencidas al arrancar y cada 15 minutos (devuelve su stock).
