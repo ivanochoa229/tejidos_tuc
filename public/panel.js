@@ -3,7 +3,10 @@ import { UNITS, compatible, convert, convertPrice } from '/units.js';
 import { icon } from '/icons.js';
 
 // ---------- utilidades ----------
-const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100) || 0;
+// Los campos numéricos son de texto con teclado decimal: en el celular se escribe "1,5" y
+// un type="number" lo lee como vacío. Se acepta coma o punto.
+const parseNum = (v) => parseFloat(String(v ?? '').trim().replace(',', '.'));
+const toCents = (v) => Math.round(parseNum(v) * 100) || 0;
 const fromCents = (c) => (c / 100).toFixed(2);
 const unitOptions = (units, selected, text = (u) => u) =>
   units.map((u) => `<option value="${u}" ${u === selected ? 'selected' : ''}>${text(u)}</option>`).join('');
@@ -163,18 +166,18 @@ function renderCart(box, q) {
         <span class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${esc(it.unit)}`}</span>
         ${it.promo_name ? `<div class="promo">${icon('tag')}${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
       <button class="icon-btn rm" data-rm="${i}" aria-label="Quitar">${icon('x')}</button>
-      <div class="ctrl"><input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
+      <div class="ctrl"><input class="qty" type="text" inputmode="decimal" autocomplete="off" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
       ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}</div>
       <span class="amt">${money(it.gross - it.discount)}</span></div>`).join('')}
     <div class="cart-sum"><span>Subtotal ${money(q.subtotal)}</span>${q.discount ? `<span class="promo">Descuentos −${money(q.discount)}</span>` : ''}${shipping ? `<span>Envío +${money(shipping)}</span>` : ''}</div>
     <div class="cart-total"><span>Total</span><span class="total">${money(total)}</span></div>
     <div class="fields"><label>Medio de pago<select class="pay">${PAYMENTS.map((p) => `<option ${p === sale.payment_method ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-    <label>Costo de envío <span class="muted">(opcional)</span><input class="ship" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" value="${esc(sale.shipping)}"></label>
+    <label>Costo de envío <span class="muted">(opcional)</span><input class="ship" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(sale.shipping)}"></label>
     <label>Cliente <span class="muted">(opcional)</span><input class="cust" value="${esc(sale.customer)}"></label></div>
     <div class="cart-actions"><button class="btn big ok sell">${icon('check')}Cobrar ${money(total)}</button>
     <button class="link danger clear">${icon('trash')}Vaciar venta</button></div>`;
   box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
-    const v = parseFloat(inp.value);
+    const v = parseNum(inp.value);
     const line = cart[+inp.dataset.i];
     if (v > 0) line.qty = convert(v, line.unit, line.product.unit);
     drawCart();
@@ -249,8 +252,8 @@ function productForm(p, cats) {
     <label>Costo ($)<input name="cost" inputmode="decimal" value="${fromCents(p.cost)}"></label>
     <label>Precio ($)<input name="price" inputmode="decimal" required value="${fromCents(p.price)}"></label>
     <label>Se vende por<select name="unit">${unitOptions(Object.keys(UNITS), p.unit, (u) => UNITS[u].label)}</select></label>
-    <label>Stock<input name="stock" type="number" step="any" value="${p.stock}"></label>
-    <label>Aviso stock mínimo<input name="min_stock" type="number" step="any" min="0" value="${p.min_stock}"></label>
+    <label>Stock<input name="stock" type="text" inputmode="decimal" autocomplete="off" value="${p.stock}"></label>
+    <label>Aviso stock mínimo<input name="min_stock" type="text" inputmode="decimal" autocomplete="off" value="${p.min_stock}"></label>
     <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>`,
   async (d) => {
     const body = { ...d, cost: toCents(d.cost), price: toCents(d.price), active: d.active === '1' };
@@ -319,9 +322,11 @@ async function photoDialog(p) {
 
 function stockForm(p) {
   openForm(`Ingreso de stock: ${p.name}`, `<p class="muted">Stock actual: ${qtyFmt(p.stock)} ${esc(p.unit)}. Usá un número negativo para descontar.</p>
-    <label>Cantidad a sumar<input name="delta" type="number" step="any" required autofocus></label>
+    <label>Cantidad a sumar<input name="delta" type="text" autocomplete="off" required autofocus></label>
     ${compatible(p.unit).length > 1 ? `<label>En<select name="unit">${unitOptions(compatible(p.unit), p.unit, (u) => UNITS[u].label)}</select></label>` : ''}`,
-  async (d) => { await api('POST', `/products/${p.id}/stock`, { delta: convert(Number(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
+  async (d) => {
+    if (!Number.isFinite(parseNum(d.delta))) throw new Error('Cantidad inválida');
+    await api('POST', `/products/${p.id}/stock`, { delta: convert(parseNum(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
 }
 
 async function categoriesDialog() {
@@ -379,7 +384,7 @@ function promoForm(p, products, cats) {
     <label class="full">Nombre<input name="name" required value="${esc(p.name)}" placeholder="Ej: Liquidación de lanas"></label>
     <label class="full">Tipo<select name="kind" id="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === p.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label id="fValue">Valor (% o $)<input name="value" inputmode="decimal" value="${valueShown}"></label>
-    <label id="fMin">Desde cantidad<input name="min_qty" type="number" step="any" min="0.001" value="${p.min_qty}"></label>
+    <label id="fMin">Desde cantidad<input name="min_qty" type="text" inputmode="decimal" autocomplete="off" value="${p.min_qty}"></label>
     <label id="fBuy">Llevás<input name="buy_qty" type="number" min="2" value="${p.buy_qty}"></label>
     <label id="fPay">Pagás<input name="pay_qty" type="number" min="1" value="${p.pay_qty}"></label>
     <label>Aplica a<select name="scope" id="scope"><option value="all">Todo</option><option value="category" ${p.scope === 'category' ? 'selected' : ''}>Una categoría</option><option value="product" ${p.scope === 'product' ? 'selected' : ''}>Un producto</option></select></label>

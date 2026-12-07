@@ -48,4 +48,9 @@ test('validaciones', async (t) => {
   assert.equal((await call('POST', `${A}/sales`, { items: [] })).status, 400);
   assert.equal((await call('POST', `${A}/sales`, { items: [{ product_id: 999, qty: 1 }] })).status, 404);
   assert.equal((await call('GET', '/api/nada')).status, 404);
+  // Coma decimal, como la escribe el teclado del celular en español.
+  const kg = (await call('POST', `${A}/products`, { name: 'Hilo', price: 100, unit: 'kg', stock: '1,5', min_stock: '0,5' })).body;
+  assert.equal(kg.stock, 1.5);
+  assert.equal(kg.min_stock, 0.5);
+  assert.equal((await call('POST', `${A}/products`, { name: 'y', price: 1, stock: '1,5,2' })).status, 400);
 });
