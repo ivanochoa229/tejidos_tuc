@@ -32,6 +32,10 @@ Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 
   Si el email ya existe, le cambia la contraseña y le da rol admin.
 - **Clientes**: se registran con email y contraseña. Si olvidan la clave, el admin pone una nueva desde *Clientes* en el panel.
 
+Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly que dura 30 días. Los intentos de login están limitados.
+
+El panel está pensado para el celular: tiene una barra de pestañas abajo y, en *Vender*, el carrito se abre desde la barra con el total. En pantallas grandes, las pestañas van arriba y el carrito queda al costado.
+
 ## Reservas
 
 1. El cliente arma el pedido en el catálogo y reserva (requiere cuenta). El stock queda apartado.
@@ -39,8 +43,6 @@ Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 
 3. Al retirar, **Entregar y cobrar** registra la venta con los precios del momento en que reservó.
 
 Si no se retira en el plazo configurado (3 días por defecto, editable en *Reservas*), la reserva vence y el stock vuelve. El cliente o el admin también pueden cancelarla. Cada cliente puede tener como máximo 5 reservas abiertas.
-
-Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly que dura 30 días. Los intentos de login están limitados.
 
 ## Estructura
 
