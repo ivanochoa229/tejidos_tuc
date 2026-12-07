@@ -80,8 +80,9 @@ export function createOrders(db, sales) {
   }
 
   // Entregar: se registra la venta con los precios congelados al reservar (el stock ya estaba descontado).
-  function deliver(id, { payment_method } = {}) {
+  function deliver(id, { payment_method, shipping } = {}) {
     const o = getOrder(id);
+    const shippingCents = sales.parseShipping(shipping);
     if (!ACTIVE.includes(o.status)) throw bad(`La reserva está ${o.status}`);
     tx(db, () => {
       const lines = o.items.map((it) => {
@@ -91,6 +92,7 @@ export function createOrders(db, sales) {
       const saleId = sales.recordSale({
         customer: o.customer_name,
         payment_method: str(payment_method, 'medio de pago', { required: false }),
+        shipping: shippingCents,
         lines,
       }, { deductStock: false });
       q(`UPDATE orders SET status='entregada', sale_id=? WHERE id=?`).run(saleId, id);

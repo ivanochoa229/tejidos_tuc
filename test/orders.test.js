@@ -110,3 +110,24 @@ test('límite de reservas abiertas por cliente', async (t) => {
   for (let i = 0; i < 5; i++) await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] });
   assert.equal((await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] })).status, 400);
 });
+
+test('el costo de envío se suma al total de la venta, no a la ganancia', async (t) => {
+  const { admin, cust, p } = await setup(t);
+  // Venta directa desde el punto de venta.
+  const s = (await admin('POST', `${A}/sales`, { items: [{ product_id: p.id, qty: 1 }], shipping: 500 })).body;
+  assert.equal(s.shipping, 500);
+  assert.equal(s.total, 900 + 500);
+  assert.equal((await admin('POST', `${A}/sales`, { items: [{ product_id: p.id, qty: 1 }], shipping: -1 })).status, 400);
+
+  // Entrega de una reserva con envío.
+  const { body: o } = await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 2 }] });
+  const done = (await admin('POST', `${A}/orders/${o.id}/deliver`, { shipping: 700 })).body;
+  const sale = (await admin('GET', `${A}/sales/${done.sale_id}`)).body;
+  assert.equal(sale.shipping, 700);
+  assert.equal(sale.total, 1800 + 700);
+
+  const rep = (await admin('GET', `${A}/report`)).body;
+  assert.equal(rep.shipping, 1200);
+  assert.equal(rep.revenue, 900 + 1800 + 1200);
+  assert.equal(rep.profit, 2700 - 3 * 400);
+});

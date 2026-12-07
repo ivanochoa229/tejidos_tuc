@@ -141,6 +141,9 @@ const MIGRATIONS = [
   ALTER TABLE order_items ADD COLUMN unit TEXT NOT NULL DEFAULT 'u';
   UPDATE sale_items SET unit = COALESCE((SELECT unit FROM products WHERE id = product_id), 'u');
   UPDATE order_items SET unit = COALESCE((SELECT unit FROM products WHERE id = product_id), 'u');`,
+
+  // Costo de envío cobrado junto con la venta (en centavos, ya sumado al total).
+  `ALTER TABLE sales ADD COLUMN shipping INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {
