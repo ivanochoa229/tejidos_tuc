@@ -50,11 +50,27 @@ test('cotización del carrito aplica la mejor promoción', async (t) => {
   assert.equal((await anon('POST', '/api/public/quote', { items: [{ product_id: oculto.id, qty: 1 }] })).status, 400);
 });
 
-test('sirve el catálogo en / y el panel en /admin/', async (t) => {
+test('/ muestra el panel al admin y el catálogo al resto', async (t) => {
   const { client } = await start(t);
   const anon = client();
   assert.match((await anon('GET', '/')).body, /Catálogo/);
-  assert.match((await anon('GET', '/admin/')).body, /Panel/);
-  assert.equal((await anon('GET', '/admin')).status, 301);
+  assert.equal((await anon('GET', '/panel.html')).status, 404);
+
+  const cust = client();
+  await cust('POST', '/api/auth/register', { email: 'c@test.com', password: 'clave-cliente', name: 'Cliente' });
+  assert.match((await cust('GET', '/')).body, /Catálogo/);
+
+  const admin = client();
+  await admin.login();
+  assert.match((await admin('GET', '/')).body, /Panel/);
+  assert.match((await admin('GET', '/index.html')).body, /Panel/);
+  assert.match((await admin('GET', '/?catalogo')).body, /Catálogo/);
+  assert.equal((await admin('GET', '/panel.html')).status, 404);
+
+  for (const old of ['/admin', '/admin/']) {
+    const r = await anon('GET', old);
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.get('location'), '/');
+  }
   assert.equal((await anon('GET', '/../package.json')).status, 404);
 });

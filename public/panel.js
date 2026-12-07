@@ -9,11 +9,14 @@ const unitOptions = (units, selected, text = (u) => u) =>
   units.map((u) => `<option value="${u}" ${u === selected ? 'selected' : ''}>${text(u)}</option>`).join('');
 const todayStr = () => new Date().toLocaleDateString('sv-SE');
 
+const toHome = () => location.replace('/');
+
 async function api(method, path, body, base = '/api/admin') {
   try {
     return await request(method, base + path, body);
   } catch (e) {
-    if (e.status === 401 && base === '/api/admin') { showLogin(); throw new Error('Iniciá sesión'); }
+    // Sin sesión de admin, el inicio muestra el catálogo (con su propio ingreso).
+    if ((e.status === 401 || e.status === 403) && base === '/api/admin') { toHome(); throw new Error('Iniciá sesión'); }
     throw e;
   }
 }
@@ -65,26 +68,9 @@ async function refreshBadge() {
 }
 
 // ---------- sesión ----------
-function showLogin(message = '') {
-  $('#nav').hidden = true;
-  $('#main').innerHTML = `<div class="login-wrap"><form class="card login-card" id="login">
-    <h2>Ingresar al panel</h2><p class="muted">Gestioná ventas, reservas y productos.</p>
-    ${message ? `<p class="notice warn">${icon('alert')}<span>${esc(message)}</span></p>` : ''}
-    <label>Email<input name="email" type="email" autocomplete="username" autocapitalize="off" required></label>
-    <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="btn big">Ingresar</button></form></div>`;
-  $('#login').onsubmit = (e) => {
-    e.preventDefault();
-    safe(async () => {
-      const u = await api('POST', '/login', Object.fromEntries(new FormData(e.target)), '/api/auth');
-      if (u.role !== 'admin') { await api('POST', '/logout', {}, '/api/auth'); return showLogin('Esa cuenta no tiene acceso al panel.'); }
-      start();
-    });
-  };
-}
 async function logout() {
   await api('POST', '/logout', {}, '/api/auth');
-  showLogin();
+  toHome();
 }
 
 function viewMas() {
@@ -92,7 +78,7 @@ function viewMas() {
   $('#main').innerHTML = `<div class="page-head"><h2>Más</h2></div><div class="menu">
     <button data-go="promos"><span class="ico">${icon('tag')}</span>Promociones${chev}</button>
     <button data-go="clientes"><span class="ico">${icon('users')}</span>Clientes${chev}</button>
-    <a href="/" target="_blank" rel="noopener"><span class="ico">${icon('bag')}</span>Ver catálogo${icon('external', 'chev')}</a>
+    <a href="/?catalogo" target="_blank" rel="noopener"><span class="ico">${icon('bag')}</span>Ver catálogo${icon('external', 'chev')}</a>
     <button id="logout" class="danger"><span class="ico">${icon('logout')}</span>Cerrar sesión</button></div>`;
   $('#main').onclick = (e) => {
     const b = e.target.closest('button');
@@ -103,7 +89,7 @@ function viewMas() {
 
 async function start() {
   const { user } = await api('GET', '/me', null, '/api/auth');
-  if (user?.role !== 'admin') return showLogin(user ? 'Esa cuenta no tiene acceso al panel.' : '');
+  if (user?.role !== 'admin') return toHome();
   $('#nav').hidden = false;
   go(current);
 }
@@ -523,4 +509,4 @@ async function viewClientes() {
   };
 }
 
-start().catch(() => showLogin());
+safe(start);

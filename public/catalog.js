@@ -224,6 +224,7 @@ function showAccount(message = '', tab = 'login') {
   if (state.user) {
     openSheet(`<div class="profile"><span class="avatar">${esc(state.user.name.trim()[0]?.toUpperCase() ?? '')}</span>
         <div><h2>${esc(state.user.name)}</h2><p class="muted">${esc(state.user.email)}</p></div></div>
+      ${state.user.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
       <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
       <button class="btn secondary block" id="logout">${icon('logout')}Cerrar sesión</button>`);
     drawMyOrders($('#accountExtra', sheet));
@@ -254,6 +255,7 @@ function showAccount(message = '', tab = 'login') {
     e.preventDefault();
     safe(async () => {
       state.user = await request('POST', `/api/auth/${isLogin ? 'login' : 'register'}`, Object.fromEntries(new FormData(e.target)));
+      if (state.user.role === 'admin') return location.replace('/'); // el inicio del admin es el panel
       drawAccountButton();
       toast(`¡Hola, ${state.user.name.split(' ')[0]}!`);
       state.cart.length ? showCart() : sheet.close();
