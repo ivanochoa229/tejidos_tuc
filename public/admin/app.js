@@ -7,9 +7,10 @@ const fromCents = (c) => (c / 100).toFixed(2);
 const qtyFmt = (n) => Number(n.toFixed(3)).toLocaleString('es-AR');
 const todayStr = () => new Date().toLocaleDateString('sv-SE');
 
-async function api(method, path, body) {
-  const res = await fetch('/api' + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+async function api(method, path, body, base = '/api/admin') {
+  const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && base === '/api/admin') { showLogin(); throw new Error('Iniciá sesión'); }
   if (!res.ok) throw new Error(data.error || 'Error');
   return data;
 }
@@ -37,7 +38,7 @@ function openForm(title, html, onSubmit) {
 }
 
 // ---------- navegación ----------
-const views = { venta: viewVenta, productos: viewProductos, promos: viewPromos, historial: viewHistorial };
+const views = { venta: viewVenta, productos: viewProductos, promos: viewPromos, historial: viewHistorial, clientes: viewClientes };
 let current = 'venta';
 function go(v) {
   current = v;
@@ -45,6 +46,31 @@ function go(v) {
   safe(() => views[v]());
 }
 $('#nav').onclick = (e) => e.target.dataset.view && go(e.target.dataset.view);
+
+// ---------- sesión ----------
+function showLogin(message = '') {
+  $('#nav').hidden = true;
+  $('#main').innerHTML = `<form class="card" id="login" style="max-width:380px;margin:2rem auto">
+    <h2>Ingresar al panel</h2>${message ? `<p class="tag warn">${esc(message)}</p>` : ''}
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" style="width:100%">Ingresar</button></form>`;
+  $('#login').onsubmit = (e) => {
+    e.preventDefault();
+    safe(async () => {
+      const u = await api('POST', '/login', Object.fromEntries(new FormData(e.target)), '/api/auth');
+      if (u.role !== 'admin') { await api('POST', '/logout', {}, '/api/auth'); return showLogin('Esa cuenta no tiene acceso al panel.'); }
+      start();
+    });
+  };
+}
+$('#logout').onclick = () => safe(async () => { await api('POST', '/logout', {}, '/api/auth'); showLogin(); });
+async function start() {
+  const { user } = await api('GET', '/me', null, '/api/auth');
+  if (user?.role !== 'admin') return showLogin(user ? 'Esa cuenta no tiene acceso al panel.' : '');
+  $('#nav').hidden = false;
+  go(current);
+}
 
 // ---------- VENDER ----------
 const cart = []; // { product, qty }
@@ -268,4 +294,18 @@ async function viewHistorial() {
   $('#from').onchange = $('#to').onchange = load; load();
 }
 
-go('venta');
+// ---------- CLIENTES ----------
+async function viewClientes() {
+  const list = await get('/customers');
+  $('#main').innerHTML = `<h2>Clientes</h2><p class="muted">Cuentas creadas desde el catálogo. Si alguien olvida su contraseña, le podés poner una nueva.</p>
+    ${list.map((c) => `<div class="card row between"><div><b>${esc(c.name)}</b><div class="muted">${esc(c.email)}${c.phone ? ` · ${esc(c.phone)}` : ''}</div></div>
+      <button class="link" data-pw="${c.id}">nueva contraseña</button></div>`).join('') || '<div class="card muted">Todavía no hay clientes registrados.</div>'}`;
+  $('#main').onclick = (e) => {
+    const id = +e.target.dataset.pw; if (!id) return;
+    const c = list.find((x) => x.id === id);
+    openForm(`Nueva contraseña para ${c.name}`, `<label>Contraseña nueva (mínimo 8)<input name="password" minlength="8" required></label>`,
+      async (d) => { await api('POST', `/customers/${id}/password`, d); toast('Contraseña actualizada'); });
+  };
+}
+
+start().catch(() => showLogin());

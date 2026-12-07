@@ -1,4 +1,5 @@
 :root { --bg:#faf6f1; --card:#fff; --ink:#2b2622; --muted:#7a6f66; --accent:#a8325e; --ok:#2e7d4f; --warn:#c0392b; --line:#e8dfd5; }
+[hidden] { display:none !important; }
 * { box-sizing: border-box; }
 body { margin:0; font:16px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
 header { background:var(--accent); color:#fff; padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; align-items:center; position:sticky; top:0; z-index:5; }

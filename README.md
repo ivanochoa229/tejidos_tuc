@@ -10,15 +10,29 @@ npm run dev      # reinicia al guardar cambios
 npm test
 ```
 
-Variables de entorno opcionales: `PORT`, `DB_PATH` (default `./data/tejidos.db`).
+Variables de entorno opcionales: `PORT`, `DB_PATH` (default `./data/tejidos.db`), `NODE_ENV=production` (cookies `Secure`, requiere HTTPS).
+
+## Usuarios
+
+- **Administrador**: entra al panel en `/admin/`. Se crea desde la consola:
+  ```bash
+  npm run create-admin -- mama@ejemplo.com "Nombre"
+  ```
+  Si el email ya existe, le cambia la contraseña y le da rol admin.
+- **Clientes**: se registran con email y contraseña. Si olvidan la clave, el admin pone una nueva desde *Clientes* en el panel.
+
+Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly que dura 30 días. Los intentos de login están limitados.
 
 ## Estructura
 
-- `src/server.js`: servidor HTTP y archivos estáticos
-- `src/api.js`: rutas de la API
-- `src/db.js`: esquema SQLite
+- `src/server.js`: servidor HTTP, cookies y archivos estáticos
+- `src/router.js`: router mínimo con permisos por prefijo
+- `src/routes/`: rutas de la API (`auth`, `admin`)
+- `src/auth.js`: usuarios, contraseñas y sesiones
+- `src/sales.js`: cálculo y registro de ventas
+- `src/db.js`: esquema SQLite con migraciones (`PRAGMA user_version`)
 - `src/promos.js`: cálculo de promociones (porcentaje, monto fijo, NxM)
-- `public/`: interfaz web
+- `public/admin/`: panel de gestión
 - `test/`: tests con `node:test`
 
 Los importes se guardan en centavos (enteros) y las cantidades admiten decimales, para vender por metro.
