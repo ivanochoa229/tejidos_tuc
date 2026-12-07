@@ -69,6 +69,6 @@ Si no se retira en el plazo configurado (3 días por defecto, editable en *Reser
 - `public/admin/`: panel de gestión (en `/admin/`)
 - `test/`: tests con `node:test`
 
-Los importes se guardan en centavos (enteros) y las cantidades admiten decimales, para vender por metro.
+Los importes se guardan en centavos (enteros) y las cantidades admiten decimales. Cada producto se vende por unidad, gramo, kilo, centímetro o metro, y su precio es por esa unidad. Entre g y kg, y entre cm y m, se convierte solo (`public/units.js`). Las promos "N x M" y de monto fijo solo aplican a productos por unidad, metro o kilo.
 
 La versión anterior en Spring Boot/Java está en el historial de git.

@@ -27,7 +27,7 @@ export const date = (v, field) => {
 export const bool = (v) => !(v === false || v === 0 || v === '0');
 
 // Convierte violaciones de UNIQUE en un 409 legible.
-export function unique(fn, message = 'Ya existe un registro con ese nombre o código') {
+export function unique(fn, message = 'Ya existe un registro con ese nombre') {
   try { return fn(); } catch (e) {
     if (/UNIQUE/.test(e.message)) throw new HttpError(409, message);
     throw e;

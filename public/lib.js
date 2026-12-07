@@ -3,6 +3,8 @@ export const $ = (s, r = document) => r.querySelector(s);
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const money = (c) => (c / 100).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
 export const qtyFmt = (n) => Number(Number(n).toFixed(3)).toLocaleString('es-AR');
+// "3" para unidades, "250 g" o "1,5 kg" para el resto.
+export const amount = (n, unit) => (unit === 'u' ? qtyFmt(n) : `${qtyFmt(n)} ${unit}`);
 
 export async function request(method, url, body) {
   const res = await fetch(url, {

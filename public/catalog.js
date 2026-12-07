@@ -1,4 +1,5 @@
-import { $, esc, money, qtyFmt, request, toast, safe, colorFor } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, colorFor } from '/lib.js';
+import { UNITS } from '/units.js';
 
 const state = {
   products: [],
@@ -10,7 +11,7 @@ const state = {
 
 const sheet = $('#sheet');
 const byId = (id) => state.products.find((p) => p.id === id);
-const stepFor = (p) => (p.unit === 'u' ? 1 : 0.5);
+const stepFor = (p) => UNITS[p.unit].step;
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(state.cart));
 
 function openSheet(html) {
@@ -22,7 +23,7 @@ sheet.addEventListener('click', (e) => e.target === sheet && sheet.close()); // 
 
 function stepper(value, step, attrs = '') {
   return `<span class="stepper"><button type="button" data-step="-1" ${attrs}>−</button>
-    <input type="number" inputmode="decimal" min="${step}" step="${step}" value="${value}" ${attrs}>
+    <input type="number" inputmode="decimal" min="0" step="any" value="${value}" ${attrs}>
     <button type="button" data-step="1" ${attrs}>+</button></span>`;
 }
 // Conecta los botones +/− de un stepper con su input.
@@ -75,7 +76,7 @@ $('#grid').onclick = (e) => {
 
 function showProduct(p) {
   const step = stepFor(p);
-  let qty = step;
+  let qty = UNITS[p.unit].start;
   openSheet(`${p.image_url ? `<img class="sheet-img" src="${esc(p.image_url)}" alt="${esc(p.name)}">` : ''}
     <h2>${esc(p.name)}</h2>
     <div class="muted">${esc(p.category ?? '')}</div>
@@ -83,7 +84,7 @@ function showProduct(p) {
       ${p.unit !== 'u' ? `<span class="muted">por ${esc(p.unit)}</span>` : ''}</p>
     ${p.promos.length ? `<ul class="promo-list">${p.promos.map((x) => `<li>🏷 ${esc(x.label)}</li>`).join('')}</ul>` : ''}
     ${p.available
-      ? `<div class="row between" style="margin-top:1rem"><span id="st">${stepper(qty, step)}</span>
+      ? `<div class="row between" style="margin-top:1rem"><span id="st">${stepper(qty, step)}${p.unit !== 'u' ? ` ${p.unit}` : ''}</span>
           <button class="btn" id="add">Agregar</button></div>`
       : '<p class="tag warn">Sin stock por ahora</p>'}`);
   if (!p.available) return;
@@ -116,9 +117,9 @@ async function showCart() {
   if (!q) return;
   openSheet(`<h2>Tu pedido</h2>
     ${q.items.map((it, i) => `<div class="cart-line" data-i="${i}">
-      <div><b>${esc(it.name)}</b><div class="muted">${money(it.unit_price)} c/u</div>
+      <div><b>${esc(it.name)}</b><div class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${it.unit}`}</div>
         ${it.promo_name ? `<div class="promo">🏷 ${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
-      <div style="text-align:right">${stepper(it.qty, stepFor(byId(it.product_id)), `data-line="${i}"`)}
+      <div style="text-align:right">${stepper(it.qty, stepFor(byId(it.product_id)), `data-line="${i}"`)}${it.unit !== 'u' ? ` ${it.unit}` : ''}
         <div><b>${money(it.gross - it.discount)}</b></div></div></div>`).join('')}
     ${q.discount ? `<p class="muted" style="text-align:right">Ahorrás ${money(q.discount)}</p>` : ''}
     <div class="total">${money(q.total)}</div>
@@ -174,7 +175,7 @@ async function drawMyOrders(box) {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
     return `<div class="card"><div class="row between"><b>#${o.id}</b><span class="tag ${cls}">${label}</span></div>
-      <div class="muted">${o.items.map((i) => `${esc(i.name)} ×${qtyFmt(i.qty)}`).join(', ')}</div>
+      <div class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(', ')}</div>
       <div class="row between"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
       ${open ? `<button class="link" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
   }).join('') || '<p class="muted">Todavía no hiciste reservas.</p>'}`;

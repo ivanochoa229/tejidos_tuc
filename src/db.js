@@ -108,12 +108,47 @@ const MIGRATIONS = [
 
   // Foto del producto: clave del objeto en R2.
   `ALTER TABLE products ADD COLUMN image_key TEXT;`,
+
+  // Se elimina el código de producto y las unidades pasan a ser una lista fija (u, g, kg, cm, m).
+  // La columna code es UNIQUE, así que SQLite obliga a reconstruir la tabla.
+  `CREATE TABLE products_new (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    unit TEXT NOT NULL DEFAULT 'u' CHECK (unit IN ('u','g','kg','cm','m')),
+    cost INTEGER NOT NULL DEFAULT 0,
+    price INTEGER NOT NULL,
+    stock REAL NOT NULL DEFAULT 0,
+    min_stock REAL NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    image_key TEXT
+  );
+  INSERT INTO products_new
+    SELECT id, name, category_id,
+      CASE
+        WHEN lower(trim(unit)) IN ('g','gr','grs','gramo','gramos') THEN 'g'
+        WHEN lower(trim(unit)) IN ('kg','kgs','kilo','kilos') THEN 'kg'
+        WHEN lower(trim(unit)) IN ('cm','cms','centimetro','centimetros','centímetro','centímetros') THEN 'cm'
+        WHEN lower(trim(unit)) IN ('m','mt','mts','metro','metros') THEN 'm'
+        ELSE 'u'
+      END,
+      cost, price, stock, min_stock, active, image_key
+    FROM products;
+  DROP TABLE products;
+  ALTER TABLE products_new RENAME TO products;
+  -- Cada línea recuerda en qué unidad se cargó, por si el producto cambia de g a kg.
+  ALTER TABLE sale_items ADD COLUMN unit TEXT NOT NULL DEFAULT 'u';
+  ALTER TABLE order_items ADD COLUMN unit TEXT NOT NULL DEFAULT 'u';
+  UPDATE sale_items SET unit = COALESCE((SELECT unit FROM products WHERE id = product_id), 'u');
+  UPDATE order_items SET unit = COALESCE((SELECT unit FROM products WHERE id = product_id), 'u');`,
 ];
 
 export function openDb(path = './data/tejidos.db') {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // Las claves foráneas se activan después de migrar: reconstruir una tabla con ellas activas
+  // dispararía los ON DELETE de las tablas que la referencian.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
   const { user_version } = db.prepare('PRAGMA user_version').get();
   for (let v = user_version; v < MIGRATIONS.length; v++) {
     tx(db, () => {
@@ -121,6 +156,7 @@ export function openDb(path = './data/tejidos.db') {
       db.exec(`PRAGMA user_version = ${v + 1}`);
     });
   }
+  db.exec('PRAGMA foreign_keys = ON;');
   return db;
 }
 

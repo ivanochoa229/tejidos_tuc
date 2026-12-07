@@ -42,8 +42,7 @@ test('validaciones', async (t) => {
   const A = '/api/admin';
   assert.equal((await call('POST', `${A}/products`, { name: '', price: 1 })).status, 400);
   assert.equal((await call('POST', `${A}/products`, { name: 'x', price: -5 })).status, 400);
-  assert.equal((await call('POST', `${A}/products`, { name: 'a', code: 'K', price: 1 })).status, 200);
-  assert.equal((await call('POST', `${A}/products`, { name: 'b', code: 'K', price: 1 })).status, 409);
+  assert.equal((await call('POST', `${A}/products`, { name: 'a', price: 1, unit: 'litro' })).status, 400);
   assert.equal((await call('POST', `${A}/promotions`, { name: 'x', kind: 'percent', value: 150 })).status, 400);
   assert.equal((await call('POST', `${A}/promotions`, { name: 'x', kind: 'nxm', buy_qty: 2, pay_qty: 2 })).status, 400);
   assert.equal((await call('POST', `${A}/sales`, { items: [] })).status, 400);
