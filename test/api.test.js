@@ -6,7 +6,7 @@ test('flujo completo: producto, promo, venta, stock y anulación', async (t) => 
   const { client } = await start(t);
   const call = client();
   await call.login();
-  const A = '/api/admin';
+  const A = '/api/gestion';
 
   const cat = (await call('POST', `${A}/categories`, { name: 'Hilos' })).body;
   const p = (await call('POST', `${A}/products`, { name: 'Hilo rojo', category_id: cat.id, cost: 500, price: 1000, stock: 10, min_stock: 3 })).body;
@@ -39,7 +39,7 @@ test('validaciones', async (t) => {
   const { client } = await start(t);
   const call = client();
   await call.login();
-  const A = '/api/admin';
+  const A = '/api/gestion';
   assert.equal((await call('POST', `${A}/products`, { name: '', price: 1 })).status, 400);
   assert.equal((await call('POST', `${A}/products`, { name: 'x', price: -5 })).status, 400);
   assert.equal((await call('POST', `${A}/products`, { name: 'a', price: 1, unit: 'litro' })).status, 400);

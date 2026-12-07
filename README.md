@@ -35,7 +35,9 @@ Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 
 
 ## Usuarios
 
-- **Administrador**: entra al panel en `/admin/`. Se crea desde la consola:
+La app tiene una sola dirección y lo que se ve depende del rol: en `/`, el administrador ve el panel de gestión y los clientes (o quien no inició sesión), el catálogo. El admin ingresa desde el mismo botón *Ingresar* del catálogo y, para ver el catálogo como un cliente, usa *Ver catálogo* (`/?catalogo`).
+
+- **Administrador**: se crea desde la consola:
   ```bash
   npm run create-admin -- mama@ejemplo.com "Nombre"
   ```
@@ -56,7 +58,7 @@ Si no se retira en el plazo configurado (3 días por defecto, editable en *Reser
 
 ## Estructura
 
-- `src/server.js`: servidor HTTP, cookies y archivos estáticos
+- `src/server.js`: servidor HTTP, cookies, archivos estáticos y qué página de inicio ve cada rol
 - `src/router.js`: router mínimo con permisos por prefijo
 - `src/routes/`: rutas de la API (`auth`, `admin`, `public`, `me`)
 - `src/auth.js`: usuarios, contraseñas y sesiones
@@ -65,8 +67,8 @@ Si no se retira en el plazo configurado (3 días por defecto, editable en *Reser
 - `src/r2.js`: URLs firmadas (AWS SigV4) para Cloudflare R2
 - `src/db.js`: esquema SQLite con migraciones (`PRAGMA user_version`)
 - `src/promos.js`: cálculo de promociones (porcentaje, monto fijo, NxM)
-- `public/`: catálogo público para clientes (en `/`, pensado para celular)
-- `public/admin/`: panel de gestión (en `/admin/`)
+- `public/index.html`, `public/catalog.js`: catálogo para clientes (pensado para celular)
+- `public/panel.html`, `public/panel.js`: panel de gestión (se sirve en `/` cuando la sesión es de un admin)
 - `test/`: tests con `node:test`
 
 Los importes se guardan en centavos (enteros) y las cantidades admiten decimales. Cada producto se vende por unidad, gramo, kilo, centímetro o metro, y su precio es por esa unidad. Entre g y kg, y entre cm y m, se convierte solo (`public/units.js`). Las promos "N x M" y de monto fijo solo aplican a productos por unidad, metro o kilo.

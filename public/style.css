@@ -331,12 +331,6 @@ body.admin main { max-width: 1240px; margin: 0 auto; padding: 1.25rem var(--gutt
 .grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1100px) { .grid.two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; } }
 
-/* Login del panel */
-.login-wrap { min-height: 70vh; display: grid; place-items: center; }
-.login-card { width: 100%; max-width: 400px; padding: 2rem 1.5rem; }
-.login-card .brand { margin-bottom: 1.5rem; }
-.login-card h2 { margin-bottom: .25rem; }
-.login-card .muted { margin: 0 0 1.25rem; }
 
 /* ---------- Vender (punto de venta) ---------- */
 .search-field { position: relative; }

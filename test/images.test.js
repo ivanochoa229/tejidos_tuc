@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './helpers.js';
 
-const A = '/api/admin';
+const A = '/api/gestion';
 
 // R2 simulado: registra lo que "existe" y lo que se borra.
 function fakeR2() {

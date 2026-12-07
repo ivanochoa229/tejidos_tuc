@@ -45,7 +45,7 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
   router.mount('/api/auth', authRoutes(auth));
   router.mount('/api/public', publicRoutes(db, sales, r2));
   router.mount('/api/me', meRoutes(orders), requireUser);
-  router.mount('/api/admin', adminRoutes(db, sales, auth, orders, r2), requireAdmin);
+  router.mount('/api/gestion', adminRoutes(db, sales, auth, orders, r2), requireAdmin);
 
   // Vence reservas vencidas al arrancar y cada 15 minutos (devuelve su stock).
   orders.expire();
@@ -57,8 +57,10 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
   };
 
+  const tokenOf = (req) => parseCookies(req.headers.cookie).sid || null;
+
   async function handleApi(req, res, url) {
-    const token = parseCookies(req.headers.cookie).sid || null;
+    const token = tokenOf(req);
     const ctx = {
       method: req.method, path: url.pathname, query: url.searchParams, ip: req.socket.remoteAddress,
       token, user: auth.userFromToken(token),
@@ -68,10 +70,15 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
     send(res, 200, await router.handle(ctx));
   }
 
-  async function handleStatic(res, url) {
+  // La página de inicio depende del rol: el admin ve el panel y el resto, el catálogo.
+  // Con ?catalogo el admin puede ver el catálogo como lo ve un cliente.
+  const homePage = (req, url) =>
+    !url.searchParams.has('catalogo') && auth.userFromToken(tokenOf(req))?.role === 'admin' ? '/panel.html' : '/index.html';
+
+  async function handleStatic(req, res, url) {
     let file = normalize(decodeURIComponent(url.pathname));
-    if (file.includes('..')) throw new HttpError(404, 'No encontrado');
-    if (file.endsWith('/')) file += 'index.html';
+    if (file.includes('..') || file === '/panel.html') throw new HttpError(404, 'No encontrado');
+    if (file === '/' || file === '/index.html') file = homePage(req, url);
     let content;
     try { content = await readFile(join(PUBLIC, file)); } catch { throw new HttpError(404, 'No encontrado'); }
     send(res, 200, content, TYPES[extname(file)] ?? 'application/octet-stream');
@@ -80,8 +87,9 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');
-      if (url.pathname === '/admin') { res.writeHead(301, { location: '/admin/' }); return res.end(); }
-      await (url.pathname.startsWith('/api/') ? handleApi(req, res, url) : handleStatic(res, url));
+      // El panel ya no tiene dirección propia: los enlaces viejos van al inicio.
+      if (url.pathname === '/admin' || url.pathname === '/admin/') { res.writeHead(301, { location: '/' }); return res.end(); }
+      await (url.pathname.startsWith('/api/') ? handleApi(req, res, url) : handleStatic(req, res, url));
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
       if (!res.headersSent) send(res, e.status ?? 500, { error: e instanceof HttpError ? e.message : 'Error interno' });
@@ -91,5 +99,5 @@ export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  createApp().listen(port, () => console.log(`Tejidos TUC en http://localhost:${port}  (panel: /admin/)`));
+  createApp().listen(port, () => console.log(`Tejidos TUC en http://localhost:${port}`));
 }
