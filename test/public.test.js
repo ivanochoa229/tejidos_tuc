@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { start } from './helpers.js';
 
 async function seed(admin) {
-  const A = '/api/admin';
+  const A = '/api/gestion';
   const hilos = (await admin('POST', `${A}/categories`, { name: 'Hilos' })).body;
   await admin('POST', `${A}/categories`, { name: 'Vacía' });
   const rojo = (await admin('POST', `${A}/products`, { name: 'Hilo rojo', category_id: hilos.id, cost: 500, price: 1000, stock: 10 })).body;

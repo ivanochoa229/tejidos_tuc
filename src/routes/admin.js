@@ -3,7 +3,7 @@ import { bad, notFound, str, num, int, date, bool, unique } from '../http.js';
 import { UNITS } from '../../public/units.js';
 import { allowsUnit } from '../promos.js';
 
-// Rutas del panel de gestión (solo admin). Se montan en /api/admin.
+// Rutas del panel de gestión (solo admin). Se montan en /api/gestion.
 const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 

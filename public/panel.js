@@ -11,12 +11,12 @@ const todayStr = () => new Date().toLocaleDateString('sv-SE');
 
 const toHome = () => location.replace('/');
 
-async function api(method, path, body, base = '/api/admin') {
+async function api(method, path, body, base = '/api/gestion') {
   try {
     return await request(method, base + path, body);
   } catch (e) {
     // Sin sesión de admin, el inicio muestra el catálogo (con su propio ingreso).
-    if ((e.status === 401 || e.status === 403) && base === '/api/admin') { toHome(); throw new Error('Iniciá sesión'); }
+    if ((e.status === 401 || e.status === 403) && base === '/api/gestion') { toHome(); throw new Error('Iniciá sesión'); }
     throw e;
   }
 }
