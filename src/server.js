@@ -9,6 +9,7 @@ import { createSales } from './sales.js';
 import { createAuth, requireAdmin, SESSION_MAX_AGE } from './auth.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { publicRoutes } from './routes/public.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -38,6 +39,7 @@ export function createApp({ db = openDb(process.env.DB_PATH) } = {}) {
   const sales = createSales(db);
   const router = createRouter();
   router.mount('/api/auth', authRoutes(auth));
+  router.mount('/api/public', publicRoutes(db, sales));
   router.mount('/api/admin', adminRoutes(db, sales, auth), requireAdmin);
 
   const send = (res, status, body, type = 'application/json') => {

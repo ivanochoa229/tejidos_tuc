@@ -41,3 +41,15 @@ export function priceLines(lines, promos, today = new Date().toISOString().slice
     return { product, qty, unit_price: product.price, gross, ...best };
   });
 }
+
+// Texto corto para mostrar una promoción al cliente. `money` formatea centavos.
+export function promoLabel(p, money = (c) => `$${(c / 100).toFixed(2)}`) {
+  if (p.kind === 'nxm') return `Llevá ${p.buy_qty}, pagá ${p.pay_qty}`;
+  const what = p.kind === 'percent' ? `${p.value}% OFF` : `${money(p.value)} menos c/u`;
+  return p.min_qty > 1 ? `${what} llevando ${p.min_qty} o más` : what;
+}
+
+// Promociones vigentes que alcanzan a un producto (sin importar la cantidad).
+export function promosFor(product, promos, today = new Date().toISOString().slice(0, 10)) {
+  return promos.filter((p) => isPromoActive(p, today) && appliesTo(p, product));
+}
