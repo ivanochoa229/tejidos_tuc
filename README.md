@@ -12,6 +12,16 @@ npm test
 
 Las variables de entorno están en `.env.example`. Para cargarlas: `node --env-file=.env src/server.js`.
 
+## Docker
+
+```bash
+docker compose up -d --build                                              # http://localhost:3000
+docker compose exec app npm run create-admin -- mama@ejemplo.com "Nombre"
+docker compose down
+```
+
+Necesita el archivo `.env`. La base queda en `./data`, fuera del contenedor.
+
 ## Fotos (Cloudflare R2)
 
 Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 px, WebP) y la sube **directo** al bucket de R2 con una URL firmada que genera el servidor. Sin las variables `R2_*` la app funciona igual, pero sin fotos.
