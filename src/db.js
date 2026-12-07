@@ -147,6 +147,27 @@ const MIGRATIONS = [
 
   // Envío anotado en la reserva al avisarle al cliente; se propone al entregarla.
   `ALTER TABLE orders ADD COLUMN shipping INTEGER NOT NULL DEFAULT 0;`,
+
+  // Historial de stock: cada cambio queda registrado. El stock y el costo del producto ya no se
+  // editan a mano: el costo es el del último ingreso.
+  // qty, unit_cost y stock_after están en la unidad que tenía el producto en ese momento (unit).
+  `CREATE TABLE stock_movements (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    kind TEXT NOT NULL CHECK (kind IN ('inicial','ingreso','ajuste','venta','anulacion',
+                                       'reserva','reserva_cancelada','reserva_vencida')),
+    qty REAL NOT NULL,
+    unit TEXT NOT NULL,
+    unit_cost INTEGER,
+    stock_after REAL NOT NULL,
+    sale_id INTEGER REFERENCES sales(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    note TEXT
+  );
+  CREATE INDEX stock_movements_product ON stock_movements(product_id, id);
+  INSERT INTO stock_movements (product_id, kind, qty, unit, unit_cost, stock_after)
+    SELECT id, 'inicial', stock, unit, cost, stock FROM products WHERE stock <> 0;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

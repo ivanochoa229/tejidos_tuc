@@ -16,10 +16,16 @@ export function createSales(db) {
   };
   const allPromos = () => q('SELECT * FROM promotions ORDER BY active DESC, id DESC').all();
 
-  // Suma (o resta) stock de una cantidad expresada en `unit`, convertida a la unidad actual del producto.
-  function moveStock(productId, qty, unit) {
+  // Suma (o resta) stock de una cantidad expresada en `unit`, convertida a la unidad actual del producto,
+  // y lo anota en el historial. Debe llamarse dentro de tx().
+  // info: { kind, unit_cost (centavos por unidad del producto), sale_id, order_id, note }
+  function moveStock(productId, qty, unit, { kind, unit_cost = null, sale_id = null, order_id = null, note = null }) {
     const p = q('SELECT unit FROM products WHERE id=?').get(productId);
-    if (p) q('UPDATE products SET stock = ROUND(stock + ?, 6) WHERE id=?').run(convert(qty, unit, p.unit), productId);
+    if (!p) return;
+    const delta = convert(qty, unit, p.unit);
+    const { stock } = q('UPDATE products SET stock = ROUND(stock + ?, 6) WHERE id=? RETURNING stock').get(delta, productId);
+    q(`INSERT INTO stock_movements (product_id, kind, qty, unit, unit_cost, stock_after, sale_id, order_id, note)
+       VALUES (?,?,?,?,?,?,?,?,?)`).run(productId, kind, delta, p.unit, unit_cost, stock, sale_id, order_id, note);
   }
 
   // Calcula precios y promociones de una lista de { product_id, qty }.
@@ -67,7 +73,7 @@ export function createSales(db) {
       q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit, unit_price, unit_cost, discount, promo_name)
          VALUES (?,?,?,?,?,?,?,?,?)`)
         .run(id, l.product_id, l.name, l.qty, l.unit, l.unit_price, l.unit_cost, l.discount, l.promo_name ?? null);
-      if (deductStock) moveStock(l.product_id, -l.qty, l.unit);
+      if (deductStock && l.product_id) moveStock(l.product_id, -l.qty, l.unit, { kind: 'venta', sale_id: id });
     }
     return id;
   }
@@ -90,7 +96,7 @@ export function createSales(db) {
     tx(db, () => {
       q('UPDATE sales SET voided=1 WHERE id=?').run(id);
       for (const it of sale.items)
-        if (it.product_id) moveStock(it.product_id, it.qty, it.unit);
+        if (it.product_id) moveStock(it.product_id, it.qty, it.unit, { kind: 'anulacion', sale_id: Number(id) });
     });
     return getSale(id);
   }

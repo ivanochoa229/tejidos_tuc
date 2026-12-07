@@ -6,9 +6,11 @@ async function seed(admin) {
   const A = '/api/gestion';
   const hilos = (await admin('POST', `${A}/categories`, { name: 'Hilos' })).body;
   await admin('POST', `${A}/categories`, { name: 'Vacía' });
-  const rojo = (await admin('POST', `${A}/products`, { name: 'Hilo rojo', category_id: hilos.id, cost: 500, price: 1000, stock: 10 })).body;
-  const agotado = (await admin('POST', `${A}/products`, { name: 'Hilo azul', category_id: hilos.id, cost: 500, price: 1000, stock: 0 })).body;
-  const oculto = (await admin('POST', `${A}/products`, { name: 'Oculto', price: 1000, stock: 5, active: false })).body;
+  const rojo = (await admin('POST', `${A}/products`, { name: 'Hilo rojo', category_id: hilos.id, price: 1000 })).body;
+  await admin('POST', `${A}/products/${rojo.id}/stock`, { delta: 10, cost: 500 });
+  const agotado = (await admin('POST', `${A}/products`, { name: 'Hilo azul', category_id: hilos.id, price: 1000 })).body;
+  const oculto = (await admin('POST', `${A}/products`, { name: 'Oculto', price: 1000, active: false })).body;
+  await admin('POST', `${A}/products/${oculto.id}/stock`, { delta: 5, cost: 500 });
   await admin('POST', `${A}/promotions`, { name: '10% hilos', kind: 'percent', value: 10, scope: 'category', target_id: hilos.id });
   await admin('POST', `${A}/promotions`, { name: '3x2 rojo', kind: 'nxm', buy_qty: 3, pay_qty: 2, scope: 'product', target_id: rojo.id });
   return { rojo, agotado, oculto };

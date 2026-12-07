@@ -19,10 +19,13 @@ test('anular una venta devuelve el stock aunque el producto haya pasado de g a k
   const call = client();
   await call.login();
   const A = '/api/gestion';
-  const p = (await call('POST', `${A}/products`, { name: 'Lana', unit: 'g', price: 10, stock: 1000 })).body;
+  const p = (await call('POST', `${A}/products`, { name: 'Lana', unit: 'g', price: 10 })).body;
+  await call('POST', `${A}/products/${p.id}/stock`, { delta: 1000, cost: 5 });
   const sale = (await call('POST', `${A}/sales`, { items: [{ product_id: p.id, qty: 250 }] })).body;
   assert.equal(sale.items[0].unit, 'g');
-  await call('PUT', `${A}/products/${p.id}`, { name: 'Lana', unit: 'kg', price: 10000, stock: 0.75 });
+  const kg = (await call('PUT', `${A}/products/${p.id}`, { name: 'Lana', unit: 'kg', price: 10000 })).body;
+  assert.equal(kg.stock, 0.75, 'el servidor convierte el stock');
+  assert.equal(kg.cost, 5000, 'y el costo');
   await call('POST', `${A}/sales/${sale.id}/void`, {});
   assert.equal((await call('GET', `${A}/products`)).body[0].stock, 1);
 });
