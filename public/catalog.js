@@ -1,5 +1,6 @@
-import { $, esc, money, amount, request, toast, safe, colorFor } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, hueFor } from '/lib.js';
 import { UNITS } from '/units.js';
+import { icon } from '/icons.js';
 
 const state = {
   products: [],
@@ -13,18 +14,26 @@ const sheet = $('#sheet');
 const byId = (id) => state.products.find((p) => p.id === id);
 const stepFor = (p) => UNITS[p.unit].step;
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(state.cart));
+const perUnit = (unit) => (unit === 'u' ? '' : `<span class="unit">por ${esc(unit)}</span>`);
+const priceHtml = (p, cls = '') => {
+  const deal = p.price_now < p.price;
+  return `<span class="price ${cls} ${deal ? 'deal' : ''}">${deal ? `<s>${money(p.price)}</s>` : ''}${money(p.price_now)}${perUnit(p.unit)}</span>`;
+};
+const initial = (p) => esc(p.name.trim()[0]?.toUpperCase() ?? '');
 
 function openSheet(html) {
-  sheet.innerHTML = `<button class="close" aria-label="Cerrar">×</button>${html}`;
+  sheet.innerHTML = `<button class="icon-btn close" aria-label="Cerrar">${icon('x')}</button>${html}`;
   $('.close', sheet).onclick = () => sheet.close();
   if (!sheet.open) sheet.showModal();
+  document.activeElement?.blur(); // sin anillo de foco al abrir con el dedo
+  sheet.scrollTop = 0;
 }
 sheet.addEventListener('click', (e) => e.target === sheet && sheet.close()); // tocar fuera cierra
 
-function stepper(value, step, attrs = '') {
-  return `<span class="stepper"><button type="button" data-step="-1" ${attrs}>−</button>
-    <input type="number" inputmode="decimal" min="0" step="any" value="${value}" ${attrs}>
-    <button type="button" data-step="1" ${attrs}>+</button></span>`;
+function stepper(value, attrs = '', cls = '') {
+  return `<span class="stepper ${cls}"><button type="button" data-step="-1" aria-label="Menos" ${attrs}>${icon('minus')}</button>
+    <input type="number" inputmode="decimal" min="0" step="any" value="${value}" aria-label="Cantidad" ${attrs}>
+    <button type="button" data-step="1" aria-label="Más" ${attrs}>${icon('plus')}</button></span>`;
 }
 // Conecta los botones +/− de un stepper con su input.
 function wireStepper(root, step, onChange) {
@@ -40,25 +49,25 @@ function wireStepper(root, step, onChange) {
 // ---------- catálogo ----------
 function cardHtml(p) {
   const promo = p.promos[0];
-  return `<button class="pcard ${p.available ? '' : 'off'}" data-id="${p.id}">
-    <div class="ph" style="background:${colorFor(p.category ?? p.name)}">${esc(p.name[0]?.toUpperCase())}
+  return `<button class="pcard ${p.available ? '' : 'off'}" data-id="${p.id}" style="--h:${hueFor(p.category ?? p.name)}">
+    <div class="ph">${initial(p)}
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : ''}
       ${!p.available ? '<span class="badge gray">Sin stock</span>' : promo ? `<span class="badge">${esc(promo.label)}</span>` : ''}</div>
     <div class="info"><span class="name">${esc(p.name)}</span>
-      <span class="price">${p.price_now < p.price ? `<s>${money(p.price)}</s>` : ''}${money(p.price_now)}</span>
-      ${p.unit !== 'u' ? `<span class="muted">por ${esc(p.unit)}</span>` : ''}</div></button>`;
+      <div class="bottom">${priceHtml(p)}${p.available ? `<span class="add">${icon('plus')}</span>` : ''}</div></div></button>`;
 }
 
 function drawGrid() {
   const t = $('#q').value.trim().toLowerCase();
   const list = state.products.filter((p) =>
     (!state.category || p.category_id === state.category) && (!t || p.name.toLowerCase().includes(t)));
-  $('#grid').innerHTML = list.map(cardHtml).join('') || '<p class="empty">No encontramos productos.</p>';
+  $('#grid').innerHTML = list.map(cardHtml).join('') ||
+    `<div class="empty empty-state">${icon('search')}<p><b>No encontramos productos</b></p><p>Probá con otra palabra o categoría.</p></div>`;
 }
 
 function drawChips() {
   $('#chips').innerHTML = [{ id: null, name: 'Todo' }, ...state.categories]
-    .map((c) => `<button data-cat="${c.id ?? ''}" class="${state.category === c.id ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+    .map((c) => `<button data-cat="${c.id ?? ''}" class="${state.category === c.id ? 'on' : ''}" aria-pressed="${state.category === c.id}">${esc(c.name)}</button>`).join('');
 }
 
 $('#chips').onclick = (e) => {
@@ -69,24 +78,28 @@ $('#chips').onclick = (e) => {
   drawGrid();
 };
 $('#q').oninput = drawGrid;
+$('#q').onkeydown = (e) => e.key === 'Enter' && e.target.blur(); // cierra el teclado del celular
 $('#grid').onclick = (e) => {
   const b = e.target.closest('.pcard');
   if (b) showProduct(byId(+b.dataset.id));
 };
+// Borde inferior en los filtros cuando quedan fijos arriba.
+new IntersectionObserver(([e]) => $('#filters').classList.toggle('stuck', e.intersectionRatio < 1), { threshold: 1, rootMargin: '-1px 0px 0px 0px' })
+  .observe($('#filters'));
 
 function showProduct(p) {
   const step = stepFor(p);
   let qty = UNITS[p.unit].start;
-  openSheet(`${p.image_url ? `<img class="sheet-img" src="${esc(p.image_url)}" alt="${esc(p.name)}">` : ''}
-    <h2>${esc(p.name)}</h2>
-    <div class="muted">${esc(p.category ?? '')}</div>
-    <p class="price" style="font-size:1.4rem">${p.price_now < p.price ? `<s>${money(p.price)}</s>` : ''}${money(p.price_now)}
-      ${p.unit !== 'u' ? `<span class="muted">por ${esc(p.unit)}</span>` : ''}</p>
-    ${p.promos.length ? `<ul class="promo-list">${p.promos.map((x) => `<li>🏷 ${esc(x.label)}</li>`).join('')}</ul>` : ''}
+  openSheet(`${p.image_url ? `<img class="sheet-img" src="${esc(p.image_url)}" alt="${esc(p.name)}">`
+      : `<div class="sheet-ph" style="--h:${hueFor(p.category ?? p.name)}">${initial(p)}</div>`}
+    ${p.category ? `<p class="eyebrow">${esc(p.category)}</p>` : ''}
+    <h2 class="title">${esc(p.name)}</h2>
+    ${priceHtml(p, 'lg')}
+    ${p.promos.length ? `<ul class="promo-list">${p.promos.map((x) => `<li>${icon('tag')}${esc(x.label)}</li>`).join('')}</ul>` : ''}
     ${p.available
-      ? `<div class="row between" style="margin-top:1rem"><span id="st">${stepper(qty, step)}${p.unit !== 'u' ? ` ${p.unit}` : ''}</span>
-          <button class="btn" id="add">Agregar</button></div>`
-      : '<p class="tag warn">Sin stock por ahora</p>'}`);
+      ? `<div class="buy-row"><span class="qty-wrap" id="st">${stepper(qty)}${p.unit !== 'u' ? esc(p.unit) : ''}</span>
+          <button class="btn" id="add">${icon('plus')}Agregar</button></div>`
+      : `<p class="notice warn">${icon('alert')}Sin stock por ahora</p>`}`);
   if (!p.available) return;
   wireStepper($('#st', sheet), step, (v) => (qty = v));
   $('#add', sheet).onclick = () => {
@@ -95,7 +108,7 @@ function showProduct(p) {
     line ? (line.qty = Math.round((line.qty + qty) * 1000) / 1000) : state.cart.push({ id: p.id, qty });
     saveCart();
     sheet.close();
-    toast(`${p.name} agregado`);
+    toast(`${p.name} agregado al pedido`);
     drawCartBar();
   };
 }
@@ -107,7 +120,10 @@ async function drawCartBar() {
   const q = await safe(() => request('POST', '/api/public/quote', { items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })) }));
   if (!q) return;
   bar.hidden = false;
-  bar.innerHTML = `<span>🛒 Ver pedido (${state.cart.length})</span><span>${money(q.total)}</span>`;
+  const n = state.cart.length;
+  bar.innerHTML = `<span class="ic">${icon('bag')}<span class="count">${n}</span></span>
+    <span class="lbl"><small>${n} ${n === 1 ? 'producto' : 'productos'}</small><b>Ver pedido</b></span>
+    <span class="tot">${money(q.total)}${icon('chevron')}</span>`;
 }
 $('#cartBar').onclick = () => showCart();
 
@@ -117,14 +133,17 @@ async function showCart() {
   if (!q) return;
   openSheet(`<h2>Tu pedido</h2>
     ${q.items.map((it, i) => `<div class="cart-line" data-i="${i}">
-      <div><b>${esc(it.name)}</b><div class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${it.unit}`}</div>
-        ${it.promo_name ? `<div class="promo">🏷 ${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
-      <div style="text-align:right">${stepper(it.qty, stepFor(byId(it.product_id)), `data-line="${i}"`)}${it.unit !== 'u' ? ` ${it.unit}` : ''}
-        <div><b>${money(it.gross - it.discount)}</b></div></div></div>`).join('')}
-    ${q.discount ? `<p class="muted" style="text-align:right">Ahorrás ${money(q.discount)}</p>` : ''}
-    <div class="total">${money(q.total)}</div>
-    <p class="muted">Reservás online y pagás al retirar en el local.</p>
-    <button class="btn big" id="reserve">Reservar</button>`);
+      <div class="info"><b>${esc(it.name)}</b><span class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${esc(it.unit)}`}</span>
+        ${it.promo_name ? `<div class="promo">${icon('tag')}${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
+      <div class="amt">${money(it.gross - it.discount)}</div>
+      <span class="qty-wrap">${stepper(it.qty, `data-line="${i}"`, 'sm')}${it.unit !== 'u' ? esc(it.unit) : ''}</span></div>`).join('')}
+    <div class="summary">
+      ${q.discount ? `<div class="kv"><span>Subtotal</span><span>${money(q.subtotal ?? q.total + q.discount)}</span></div>
+        <div class="kv save"><span>Ahorrás</span><span>−${money(q.discount)}</span></div>` : ''}
+      <div class="kv tot"><span>Total</span><b>${money(q.total)}</b></div>
+    </div>
+    <p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>
+    <button class="btn big" id="reserve">Reservar pedido</button>`);
   sheet.querySelectorAll('.cart-line').forEach((el) => {
     const i = +el.dataset.i;
     wireStepper($('.stepper', el), stepFor(byId(state.cart[i].id)), (v) => {
@@ -139,8 +158,8 @@ async function showCart() {
 
 const fmtDate = (s) => new Date(s.replace(' ', 'T')).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 const STATUS = {
-  pendiente: ['Pendiente: la estamos preparando', ''],
-  lista: ['¡Lista para retirar!', 'ok'],
+  pendiente: ['Preparando', 'pending'],
+  lista: ['Lista para retirar', 'ok'],
   entregada: ['Entregada', ''],
   cancelada: ['Cancelada', 'warn'],
   vencida: ['Vencida', 'warn'],
@@ -156,10 +175,13 @@ async function reserve() {
     drawCartBar();
     state.products = await request('GET', '/api/public/products');
     drawGrid();
-    openSheet(`<h2>¡Reserva #${o.id} confirmada! 🎉</h2>
-      <p>Total a pagar en el local: <b>${money(o.total)}</b></p>
-      <p class="muted">Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</p>
-      <button class="btn big" id="ok">Seguir mirando</button>`);
+    openSheet(`<div class="done"><div class="mark">${icon('check')}</div>
+      <p class="eyebrow">Reserva #${o.id}</p>
+      <h2>¡Listo, la reservamos!</h2>
+      <p class="muted">Total a pagar en el local</p>
+      <div class="big-total">${money(o.total)}</div>
+      <p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>
+      <button class="btn big" id="ok">Seguir mirando</button></div>`);
     $('#ok', sheet).onclick = () => sheet.close();
   } catch (e) {
     btn.disabled = false;
@@ -174,11 +196,11 @@ async function drawMyOrders(box) {
   box.innerHTML = `<h3>Mis reservas</h3>${orders.map((o) => {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
-    return `<div class="card"><div class="row between"><b>#${o.id}</b><span class="tag ${cls}">${label}</span></div>
-      <div class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(', ')}</div>
-      <div class="row between"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
-      ${open ? `<button class="link" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
-  }).join('') || '<p class="muted">Todavía no hiciste reservas.</p>'}`;
+    return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b><span class="tag ${cls}">${label}</span></div>
+      <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}</p>
+      <div class="foot"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
+      ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
+  }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {
     if (!confirm('¿Cancelar esta reserva?')) return;
     safe(async () => {
@@ -194,14 +216,16 @@ async function drawMyOrders(box) {
 // ---------- cuenta ----------
 function drawAccountButton() {
   $('#accountName').textContent = state.user ? state.user.name.split(' ')[0] : 'Ingresar';
+  $('#account').classList.toggle('in', !!state.user);
 }
 $('#account').onclick = () => showAccount();
 
 function showAccount(message = '', tab = 'login') {
   if (state.user) {
-    openSheet(`<h2>Hola, ${esc(state.user.name)}</h2><p class="muted">${esc(state.user.email)}</p>
-      <div id="accountExtra"><p class="muted">Cargando reservas…</p></div>
-      <button class="btn secondary" id="logout" style="width:100%">Cerrar sesión</button>`);
+    openSheet(`<div class="profile"><span class="avatar">${esc(state.user.name.trim()[0]?.toUpperCase() ?? '')}</span>
+        <div><h2>${esc(state.user.name)}</h2><p class="muted">${esc(state.user.email)}</p></div></div>
+      <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
+      <button class="btn secondary block" id="logout">${icon('logout')}Cerrar sesión</button>`);
     drawMyOrders($('#accountExtra', sheet));
     $('#logout', sheet).onclick = () => safe(async () => {
       await request('POST', '/api/auth/logout', {});
@@ -213,17 +237,17 @@ function showAccount(message = '', tab = 'login') {
     return;
   }
   const isLogin = tab === 'login';
-  openSheet(`<h2>Mi cuenta</h2>${message ? `<p class="tag">${esc(message)}</p>` : ''}
-    <div class="tabs"><button data-tab="login" class="${isLogin ? 'on' : ''}">Ingresar</button>
-      <button data-tab="register" class="${isLogin ? '' : 'on'}">Crear cuenta</button></div>
+  openSheet(`<h2>${isLogin ? 'Ingresá a tu cuenta' : 'Creá tu cuenta'}</h2>${message ? `<p class="notice">${icon('alert')}<span>${esc(message)}</span></p>` : ''}
+    <div class="tabs" role="tablist"><button type="button" data-tab="login" class="${isLogin ? 'on' : ''}">Ingresar</button>
+      <button type="button" data-tab="register" class="${isLogin ? '' : 'on'}">Crear cuenta</button></div>
     <form id="authForm">
       ${isLogin ? '' : `<label>Nombre y apellido<input name="name" autocomplete="name" required></label>
-        <label>Celular (para avisarte cuando esté listo)<input name="phone" type="tel" autocomplete="tel" inputmode="tel"></label>`}
-      <label>Email<input name="email" type="email" autocomplete="${isLogin ? 'username' : 'email'}" required></label>
-      <label>Contraseña${isLogin ? '' : ' (mínimo 8 caracteres)'}<input name="password" type="password" minlength="${isLogin ? 1 : 8}"
+        <label>Celular <span class="muted">(para avisarte cuando esté listo)</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel"></label>`}
+      <label>Email<input name="email" type="email" autocomplete="${isLogin ? 'username' : 'email'}" autocapitalize="off" required></label>
+      <label>Contraseña${isLogin ? '' : ' <span class="muted">(mínimo 8 caracteres)</span>'}<input name="password" type="password" minlength="${isLogin ? 1 : 8}"
         autocomplete="${isLogin ? 'current-password' : 'new-password'}" required></label>
-      <button class="btn" style="width:100%">${isLogin ? 'Ingresar' : 'Crear cuenta'}</button>
-      ${isLogin ? '<p class="muted">¿Olvidaste tu contraseña? Pedila en el local y te damos una nueva.</p>' : ''}
+      <button class="btn big">${isLogin ? 'Ingresar' : 'Crear cuenta'}</button>
+      ${isLogin ? '<p class="muted forgot">¿Olvidaste tu contraseña? Pedila en el local y te damos una nueva.</p>' : ''}
     </form>`);
   sheet.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => showAccount(message, b.dataset.tab)));
   $('#authForm', sheet).onsubmit = (e) => {

@@ -1,5 +1,6 @@
 import { $, esc, money, qtyFmt, amount, request, toast, safe } from '/lib.js';
 import { UNITS, compatible, convert, convertPrice } from '/units.js';
+import { icon } from '/icons.js';
 
 // ---------- utilidades ----------
 const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100) || 0;
@@ -19,18 +20,19 @@ async function api(method, path, body, base = '/api/admin') {
 const get = (p) => api('GET', p);
 
 const dlg = $('#dlg');
+const showDlg = () => { dlg.showModal(); document.activeElement?.blur(); };
 // Al cerrar, se vacía para que no queden elementos duplicados (p. ej. el carrito).
 dlg.addEventListener('close', () => (dlg.innerHTML = ''));
 function openForm(title, html, onSubmit) {
   dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${html}
-    <div class="row between"><button type="button" class="btn secondary" id="cancel">Cancelar</button><button class="btn">Guardar</button></div></form>`;
+    <div class="form-actions"><button type="button" class="btn secondary" id="cancel">Cancelar</button><button class="btn">Guardar</button></div></form>`;
   $('#cancel', dlg).onclick = () => dlg.close();
   $('form', dlg).onsubmit = async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
     try { await onSubmit(data); dlg.close(); } catch (err) { toast(err.message, true); }
   };
-  dlg.showModal();
+  showDlg();
 }
 
 // ---------- navegación ----------
@@ -65,11 +67,12 @@ async function refreshBadge() {
 // ---------- sesión ----------
 function showLogin(message = '') {
   $('#nav').hidden = true;
-  $('#main').innerHTML = `<form class="card" id="login" style="max-width:380px;margin:2rem auto">
-    <h2>Ingresar al panel</h2>${message ? `<p class="tag warn">${esc(message)}</p>` : ''}
-    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+  $('#main').innerHTML = `<div class="login-wrap"><form class="card login-card" id="login">
+    <h2>Ingresar al panel</h2><p class="muted">Gestioná ventas, reservas y productos.</p>
+    ${message ? `<p class="notice warn">${icon('alert')}<span>${esc(message)}</span></p>` : ''}
+    <label>Email<input name="email" type="email" autocomplete="username" autocapitalize="off" required></label>
     <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="btn" style="width:100%">Ingresar</button></form>`;
+    <button class="btn big">Ingresar</button></form></div>`;
   $('#login').onsubmit = (e) => {
     e.preventDefault();
     safe(async () => {
@@ -85,11 +88,12 @@ async function logout() {
 }
 
 function viewMas() {
-  $('#main').innerHTML = `<h2>Más</h2><div class="menu">
-    <button data-go="promos">🏷 Promociones</button>
-    <button data-go="clientes">👥 Clientes</button>
-    <a href="/" target="_blank" rel="noopener">🛍 Ver catálogo</a>
-    <button id="logout">🚪 Cerrar sesión</button></div>`;
+  const chev = icon('chevron', 'chev');
+  $('#main').innerHTML = `<div class="page-head"><h2>Más</h2></div><div class="menu">
+    <button data-go="promos"><span class="ico">${icon('tag')}</span>Promociones${chev}</button>
+    <button data-go="clientes"><span class="ico">${icon('users')}</span>Clientes${chev}</button>
+    <a href="/" target="_blank" rel="noopener"><span class="ico">${icon('bag')}</span>Ver catálogo${icon('external', 'chev')}</a>
+    <button id="logout" class="danger"><span class="ico">${icon('logout')}</span>Cerrar sesión</button></div>`;
   $('#main').onclick = (e) => {
     const b = e.target.closest('button');
     if (b?.dataset.go) go(b.dataset.go);
@@ -111,17 +115,19 @@ const sale = { payment_method: 'efectivo', customer: '' }; // se conserva al red
 
 async function viewVenta() {
   const products = await get('/products');
-  $('#main').innerHTML = `<div class="grid two">
-    <section><input type="search" id="q" class="sticky-search" placeholder="Buscar producto…">
+  $('#main').innerHTML = `<div class="page-head"><h2>Vender</h2></div><div class="grid two">
+    <section><div class="pos-search"><div class="search-field">${icon('search')}<input type="search" id="q" placeholder="Buscar producto…" enterkeyhint="search" autocomplete="off"></div></div>
       <div class="products-pick" id="pick"></div></section>
-    <section class="card pos-cart"><h2>Venta actual</h2><div data-cart></div></section></div>
+    <section class="card pos-cart"><h3>Venta actual</h3><div data-cart></div></section></div>
     <button class="pos-bar" id="posBar" hidden></button>`;
   const pick = $('#pick');
   const draw = () => {
     const t = $('#q').value.toLowerCase();
     const list = products.filter((p) => !t || p.name.toLowerCase().includes(t));
-    pick.innerHTML = list.map((p) => `<button data-id="${p.id}"><b>${esc(p.name)}</b>
-      <span class="muted">${money(p.price)} · stock ${qtyFmt(p.stock)} ${esc(p.unit)}</span></button>`).join('') || '<p class="muted">Sin resultados</p>';
+    pick.innerHTML = list.map((p) => `<button data-id="${p.id}"><span class="pp-name">${esc(p.name)}</span>
+      <span class="pp-meta"><span class="pp-price">${money(p.price)}${p.unit !== 'u' ? `<span class="pp-stock"> /${esc(p.unit)}</span>` : ''}</span>
+        <span class="pp-stock ${p.stock <= p.min_stock ? 'low' : ''}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></span></button>`).join('')
+      || `<div class="empty-state" style="grid-column:1/-1">${icon('search')}<p>Sin resultados</p></div>`;
   };
   $('#q').oninput = draw; draw();
   pick.onclick = (e) => {
@@ -136,9 +142,9 @@ async function viewVenta() {
   };
   // En el celular el carrito se abre como hoja inferior desde la barra con el total.
   $('#posBar').onclick = () => {
-    dlg.innerHTML = `<div class="row between"><h2>Venta actual</h2><button class="link" id="closeCart">Seguir agregando</button></div><div data-cart></div>`;
+    dlg.innerHTML = `<h2>Venta actual</h2><button class="icon-btn dlg-close" id="closeCart" aria-label="Seguir agregando">${icon('x')}</button><div data-cart></div>`;
     $('#closeCart', dlg).onclick = () => dlg.close();
-    dlg.showModal();
+    showDlg();
     drawCart();
   };
   drawCart();
@@ -148,7 +154,7 @@ async function drawCart() {
   const boxes = document.querySelectorAll('[data-cart]');
   const bar = $('#posBar');
   if (!cart.length) {
-    boxes.forEach((b) => (b.innerHTML = '<p class="muted">Tocá un producto para agregarlo.</p>'));
+    boxes.forEach((b) => (b.innerHTML = `<div class="empty-state">${icon('receipt')}<p>Tocá un producto para agregarlo.</p></div>`));
     if (bar) bar.hidden = true;
     if (dlg.open && $('[data-cart]', dlg)) dlg.close();
     return;
@@ -158,25 +164,26 @@ async function drawCart() {
   catch (e) { return toast(e.message, true); }
   if (bar) {
     bar.hidden = false;
-    bar.innerHTML = `<span>🧾 ${cart.length} ${cart.length === 1 ? 'producto' : 'productos'} · <b>${money(q.total)}</b></span><span>Cobrar ›</span>`;
+    bar.innerHTML = `<span>${cart.length} ${cart.length === 1 ? 'producto' : 'productos'} · <b>${money(q.total)}</b></span><span class="go">Cobrar${icon('chevron')}</span>`;
   }
   boxes.forEach((box) => renderCart(box, q));
 }
 
 function renderCart(box, q) {
   box.innerHTML = `${q.items.map((it, i) => `<div class="cart-row">
-      <div class="grow">${esc(it.name)}${it.promo_name ? `<div class="promo">🏷 ${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}
-        <div class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${it.unit}`}</div></div>
-      <input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
-      ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}
-      <b class="n">${money(it.gross - it.discount)}</b>
-      <button class="link" data-rm="${i}" aria-label="Quitar">✕</button></div>`).join('')}
-    <div class="muted" style="text-align:right">Subtotal ${money(q.subtotal)} · Descuentos −${money(q.discount)}</div>
-    <div class="total">${money(q.total)}</div>
-    <label>Medio de pago<select class="pay">${PAYMENTS.map((p) => `<option ${p === sale.payment_method ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-    <label>Cliente (opcional)<input class="cust" value="${esc(sale.customer)}"></label>
-    <button class="btn big sell">Cobrar ${money(q.total)}</button>
-    <button class="link clear">Vaciar</button>`;
+      <div class="info"><b>${esc(it.name)}</b>
+        <span class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${esc(it.unit)}`}</span>
+        ${it.promo_name ? `<div class="promo">${icon('tag')}${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
+      <button class="icon-btn rm" data-rm="${i}" aria-label="Quitar">${icon('x')}</button>
+      <div class="ctrl"><input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
+      ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}</div>
+      <span class="amt">${money(it.gross - it.discount)}</span></div>`).join('')}
+    <div class="cart-sum"><span>Subtotal ${money(q.subtotal)}</span>${q.discount ? `<span class="promo">Descuentos −${money(q.discount)}</span>` : ''}</div>
+    <div class="cart-total"><span>Total</span><span class="total">${money(q.total)}</span></div>
+    <div class="fields"><label>Medio de pago<select class="pay">${PAYMENTS.map((p) => `<option ${p === sale.payment_method ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+    <label>Cliente <span class="muted">(opcional)</span><input class="cust" value="${esc(sale.customer)}"></label></div>
+    <div class="cart-actions"><button class="btn big ok sell">${icon('check')}Cobrar ${money(q.total)}</button>
+    <button class="link danger clear">${icon('trash')}Vaciar venta</button></div>`;
   box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
     const v = parseFloat(inp.value);
     const line = cart[+inp.dataset.i];
@@ -208,20 +215,21 @@ function renderCart(box, q) {
 // ---------- PRODUCTOS ----------
 async function viewProductos() {
   const [products, cats] = await Promise.all([get('/products?all=1'), get('/categories')]);
-  $('#main').innerHTML = `<div class="row between"><h2>Productos</h2>
-    <div class="row"><button class="btn secondary" id="cats">Categorías</button><button class="btn" id="new">+ Nuevo</button></div></div>
-    <input type="search" id="q" placeholder="Buscar…" style="margin-bottom:.8rem">
+  $('#main').innerHTML = `<div class="page-head"><h2>Productos</h2>
+    <div class="actions"><button class="btn secondary" id="cats">${icon('layers')}Categorías</button><button class="btn" id="new">${icon('plus')}Nuevo</button></div></div>
+    <div class="search-field" style="margin-bottom:1rem">${icon('search')}<input type="search" id="q" placeholder="Buscar producto…" enterkeyhint="search" autocomplete="off"></div>
     <div class="card table-wrap"><table class="cards"><thead><tr><th>Producto</th><th>Categoría</th><th class="n">Costo</th><th class="n">Precio</th><th class="n">Stock</th><th></th></tr></thead>
     <tbody id="rows"></tbody></table></div>`;
   const draw = () => {
     const t = $('#q').value.toLowerCase();
-    $('#rows').innerHTML = products.filter((p) => !t || p.name.toLowerCase().includes(t)).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}">
-      <td><div class="row" style="flex-wrap:nowrap">${p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : ''}
-        <div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">inactivo</span>'}</div></div></td>
+    $('#rows').innerHTML = products.filter((p) => !t || p.name.toLowerCase().includes(t)).map((p) => `<tr class="${p.active ? '' : 'inactive'}">
+      <td><div class="prod-name">${p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<span class="thumb ph">${icon('camera')}</span>`}
+        <div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag plain">inactivo</span>'}</div></div></td>
       <td data-label="Categoría">${esc(p.category ?? '—')}</td>
       <td class="n" data-label="Costo">${money(p.cost)}</td><td class="n" data-label="Precio">${money(p.price)}</td>
       <td class="n" data-label="Stock"><span class="tag ${p.stock <= p.min_stock ? 'warn' : 'ok'}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></td>
-      <td class="n actions"><button class="link" data-stock="${p.id}">+stock</button><button class="link" data-photo="${p.id}">foto</button><button class="link" data-edit="${p.id}">editar</button></td></tr>`).join('');
+      <td class="n actions"><button class="link" data-stock="${p.id}">${icon('stock')}Stock</button><button class="link" data-photo="${p.id}">${icon('camera')}Foto</button><button class="link" data-edit="${p.id}">${icon('edit')}Editar</button></td></tr>`).join('')
+      || `<tr><td colspan="6"><div class="empty-state">${icon('search')}<p>No hay productos con ese nombre.</p></div></td></tr>`;
   };
   $('#q').oninput = draw; draw();
   $('#new').onclick = () => productForm(null, cats);
@@ -288,12 +296,11 @@ async function shrinkImage(file, max = 1200) {
 async function photoDialog(p) {
   const { images } = await get('/config');
   if (!images) return toast('Las fotos todavía no están configuradas en el servidor (Cloudflare R2).', true);
-  dlg.innerHTML = `<h2>Foto: ${esc(p.name)}</h2>
-    <div id="photoBox">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" style="width:100%;border-radius:12px">` : '<p class="muted">Sin foto.</p>'}</div>
-    <label class="btn" style="text-align:center;margin:.8rem 0;color:#fff">📷 ${p.image_url ? 'Cambiar foto' : 'Sacar o elegir foto'}
-      <input type="file" accept="image/*" id="file" hidden></label>
-    <div class="row between">${p.image_url ? '<button class="btn danger" id="rmPhoto">Quitar foto</button>' : '<span></span>'}
-      <button class="btn secondary" id="close">Cerrar</button></div>`;
+  dlg.innerHTML = `<h2>Foto · ${esc(p.name)}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
+    <div id="photoBox">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" style="display:block;width:100%;border-radius:14px">`
+      : `<div class="empty-state" style="background:var(--surface-2);border-radius:14px">${icon('camera')}<p>Este producto no tiene foto.</p></div>`}</div>
+    <div class="form-actions">${p.image_url ? `<button class="btn secondary" id="rmPhoto">${icon('trash')}Quitar</button>` : ''}
+      <label class="btn">${icon('camera')}${p.image_url ? 'Cambiar foto' : 'Sacar o elegir foto'}<input type="file" accept="image/*" id="file" hidden></label></div>`;
   $('#close', dlg).onclick = () => dlg.close();
   $('#rmPhoto', dlg)?.addEventListener('click', () => safe(async () => {
     await api('DELETE', `/products/${p.id}/image`);
@@ -310,7 +317,7 @@ async function photoDialog(p) {
     await api('PUT', `/products/${p.id}/image`, { key });
     dlg.close(); toast('Foto guardada'); viewProductos();
   });
-  dlg.showModal();
+  showDlg();
 }
 
 function stockForm(p) {
@@ -323,14 +330,14 @@ function stockForm(p) {
 async function categoriesDialog() {
   const draw = async () => {
     const cats = await get('/categories');
-    dlg.innerHTML = `<h2>Categorías</h2><ul>${cats.map((c) => `<li>${esc(c.name)} <button class="link" data-del="${c.id}">borrar</button></li>`).join('') || '<li class="muted">Todavía no hay.</li>'}</ul>
-      <form id="cf" class="row"><input name="name" placeholder="Nueva categoría" required style="flex:1"><button class="btn">Agregar</button></form>
-      <p><button class="btn secondary" id="close">Cerrar</button></p>`;
+    dlg.innerHTML = `<h2>Categorías</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
+      <ul class="cat-list">${cats.map((c) => `<li>${esc(c.name)} <button class="link danger" data-del="${c.id}">${icon('trash')}Borrar</button></li>`).join('') || '<li class="muted">Todavía no hay.</li>'}</ul>
+      <form id="cf" class="inline-form"><input name="name" placeholder="Nueva categoría" required><button class="btn">${icon('plus')}Agregar</button></form>`;
     $('#close', dlg).onclick = () => { dlg.close(); viewProductos(); };
     $('#cf', dlg).onsubmit = (e) => { e.preventDefault(); safe(async () => { await api('POST', '/categories', { name: new FormData(e.target).get('name') }); draw(); }); };
     dlg.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => safe(async () => { await api('DELETE', `/categories/${b.dataset.del}`); draw(); })));
   };
-  await draw(); dlg.showModal();
+  await draw(); showDlg();
 }
 
 // ---------- PROMOCIONES ----------
@@ -351,11 +358,13 @@ function promoState(p) {
 
 async function viewPromos() {
   const [promos, products, cats] = await Promise.all([get('/promotions'), get('/products'), get('/categories')]);
-  $('#main').innerHTML = `<div class="row between"><h2>Promociones</h2><button class="btn" id="new">+ Nueva</button></div>
-    <p class="muted">Se aplican solas al vender. Si un producto tiene varias promociones, se usa la que más descuenta (no se suman).</p>
-    ${promos.map((p) => { const [s, c] = promoState(p); return `<div class="card row between">
-      <div><b>${esc(p.name)}</b> <span class="tag ${c}">${s}</span><div class="muted">${esc(promoDesc(p, products, cats))}${p.starts_on || p.ends_on ? ` · ${esc(p.starts_on ?? '…')} → ${esc(p.ends_on ?? '…')}` : ''}</div></div>
-      <div><button class="link" data-toggle="${p.id}">${p.active ? 'pausar' : 'activar'}</button><button class="link" data-edit="${p.id}">editar</button><button class="link" data-del="${p.id}">borrar</button></div></div>`; }).join('') || '<div class="card muted">Todavía no hay promociones.</div>'}`;
+  $('#main').innerHTML = `<div class="page-head"><h2>Promociones</h2><button class="btn" id="new">${icon('plus')}Nueva</button></div>
+    <p class="page-sub">Se aplican solas al vender. Si un producto tiene varias promociones, se usa la que más descuenta (no se suman).</p>
+    ${promos.map((p) => { const [s, c] = promoState(p); return `<div class="card item">
+      <div class="item-main"><div class="item-title"><b>${esc(p.name)}</b><span class="tag ${c}">${s}</span></div>
+        <div class="muted">${esc(promoDesc(p, products, cats))}${p.starts_on || p.ends_on ? ` · ${esc(p.starts_on ?? '…')} → ${esc(p.ends_on ?? '…')}` : ''}</div></div>
+      <div class="item-actions"><button class="link" data-toggle="${p.id}">${icon(p.active ? 'pause' : 'play')}${p.active ? 'Pausar' : 'Activar'}</button><button class="link" data-edit="${p.id}">${icon('edit')}Editar</button><button class="link danger" data-del="${p.id}">${icon('trash')}Borrar</button></div></div>`; }).join('')
+      || `<div class="card empty-state">${icon('tag')}<p><b>Todavía no hay promociones</b></p><p>Creá una para que se aplique sola al vender.</p></div>`}`;
   $('#new').onclick = () => promoForm(null, products, cats);
   $('#main').onclick = (e) => {
     const d = e.target.dataset, id = +(d.edit || d.del || d.toggle); if (!id) return;
@@ -399,34 +408,36 @@ function promoForm(p, products, cats) {
 // ---------- VENTAS / RESUMEN ----------
 async function viewHistorial() {
   const main = $('#main');
-  main.innerHTML = `<div class="row between"><h2>Ventas</h2><div class="row">
-    <input type="date" id="from" value="${todayStr()}"><input type="date" id="to" value="${todayStr()}"></div></div>
+  main.innerHTML = `<div class="page-head"><h2>Ventas</h2><div class="date-range">
+    <input type="date" id="from" value="${todayStr()}" aria-label="Desde"><span>a</span><input type="date" id="to" value="${todayStr()}" aria-label="Hasta"></div></div>
     <div id="rep"></div>`;
   const load = () => safe(async () => {
     const from = $('#from').value, to = $('#to').value;
     const [r, sales] = await Promise.all([get(`/report?from=${from}&to=${to}`), get(`/sales?from=${from}&to=${to}`)]);
     $('#rep').innerHTML = `<div class="stats">
-      <div class="stat"><span class="muted">Ventas</span><b>${r.sales}</b></div>
-      <div class="stat"><span class="muted">Ingresos</span><b>${money(r.revenue)}</b></div>
-      <div class="stat"><span class="muted">Ganancia estimada</span><b>${money(r.profit)}</b></div>
-      <div class="stat"><span class="muted">Descontado en promos</span><b>${money(r.discounts)}</b></div></div>
+      <div class="stat hl"><span class="label">Ingresos</span><b>${money(r.revenue)}</b></div>
+      <div class="stat"><span class="label">Ventas</span><b>${r.sales}</b></div>
+      <div class="stat"><span class="label">Ganancia estimada</span><b>${money(r.profit)}</b></div>
+      <div class="stat"><span class="label">Descontado en promos</span><b>${money(r.discounts)}</b></div></div>
       <div class="grid two"><div>
       <div class="card table-wrap"><h3>Detalle</h3><table class="cards"><thead><tr><th>#</th><th>Fecha</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
-      ${sales.map((s) => `<tr style="${s.voided ? 'opacity:.5;text-decoration:line-through' : ''}"><td><b>#${s.id}</b> ${s.customer ? esc(s.customer) : ''}</td>
+      ${sales.map((s) => `<tr class="${s.voided ? 'voided' : ''}"><td><b>#${s.id}</b> ${s.customer ? esc(s.customer) : ''}${s.voided ? ' <span class="tag plain">anulada</span>' : ''}</td>
         <td data-label="Fecha">${esc(s.created_at)}</td>
         <td data-label="Pago">${esc(s.payment_method)}</td><td class="n" data-label="Total">${money(s.total)}</td>
-        <td class="n actions"><button class="link" data-view="${s.id}">ver</button>${s.voided ? '' : `<button class="link" data-void="${s.id}">anular</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin ventas en el período.</td></tr>'}
+        <td class="n actions"><button class="link" data-view="${s.id}">${icon('eye')}Ver</button>${s.voided ? '' : `<button class="link danger" data-void="${s.id}">${icon('ban')}Anular</button>`}</td></tr>`).join('')
+        || `<tr><td colspan="5"><div class="empty-state">${icon('receipt')}<p>Sin ventas en el período.</p></div></td></tr>`}
       </tbody></table></div></div><div>
-      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="row between"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
-      <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="row between"><span>${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
-      <div class="card"><h3>⚠ Stock bajo</h3>${r.lowStock.map((p) => `<div class="row between"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
+      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="kv"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="kv"><span style="text-transform:capitalize">${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>${icon('alert')}Stock bajo</h3>${r.lowStock.map((p) => `<div class="kv"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
     $('#rep').onclick = (e) => {
       const d = e.target.dataset;
       if (d.view) safe(async () => {
         const s = await get(`/sales/${d.view}`);
-        dlg.innerHTML = `<h2>Venta #${s.id}</h2><table><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td><td class="n">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
-          <div class="total">${money(s.total)}</div><p><button class="btn secondary" id="close">Cerrar</button></p>`;
-        $('#close', dlg).onclick = () => dlg.close(); dlg.showModal();
+        dlg.innerHTML = `<h2>Venta #${s.id}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
+          <table class="order-items"><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}<div class="muted">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</div></td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+          <div class="cart-total"><span>Total</span><span class="total">${money(s.total)}</span></div>`;
+        $('#close', dlg).onclick = () => dlg.close(); showDlg();
       });
       if (d.void && confirm('¿Anular la venta? Se devuelve el stock.')) safe(async () => { await api('POST', `/sales/${d.void}/void`); toast('Venta anulada'); load(); });
     };
@@ -436,7 +447,7 @@ async function viewHistorial() {
 
 // ---------- RESERVAS ----------
 const ORDER_STATUS = {
-  pendiente: ['Pendiente', 'warn'], lista: ['Lista', 'ok'], entregada: ['Entregada', ''], cancelada: ['Cancelada', ''], vencida: ['Vencida', ''],
+  pendiente: ['Pendiente', 'pending'], lista: ['Lista', 'ok'], entregada: ['Entregada', ''], cancelada: ['Cancelada', ''], vencida: ['Vencida', ''],
 };
 let orderFilter = 'pendiente';
 const fmtDateTime = (s) => new Date(s.replace(' ', 'T')).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -450,30 +461,31 @@ function waLink(phone, text) {
 
 async function viewReservas() {
   const [orders, counts, settings] = await Promise.all([get(`/orders?status=${orderFilter}`), get('/orders/counts'), get('/settings')]);
-  $('#main').innerHTML = `<div class="row between"><h2>Reservas</h2>
-      <button class="link" id="days">Se guardan ${settings.reserva_dias} días ✎</button></div>
+  $('#main').innerHTML = `<div class="page-head"><h2>Reservas</h2>
+      <button class="link" id="days">${icon('clock')}Se guardan ${settings.reserva_dias} días</button></div>
     <div class="chips-row">${Object.entries(ORDER_STATUS).map(([k, [label]]) =>
-      `<button class="btn ${k === orderFilter ? '' : 'secondary'}" data-filter="${k}">${label}${counts[k] ? ` (${counts[k]})` : ''}</button>`).join('')}</div>
+      `<button class="chip ${k === orderFilter ? 'on' : ''}" data-filter="${k}">${label}${counts[k] ? `<span class="count">${counts[k]}</span>` : ''}</button>`).join('')}</div>
     ${orders.map((o) => {
       const [label, cls] = ORDER_STATUS[o.status];
       const open = o.status === 'pendiente' || o.status === 'lista';
       const wa = o.status === 'lista' && waLink(o.customer_phone,
         `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ya está lista para retirar. Total: ${money(o.total)}.`);
       return `<div class="card">
-        <div class="row between"><b>#${o.id} · ${esc(o.customer_name)}</b><span class="tag ${cls}">${label}</span></div>
-        <div class="muted">${esc(o.customer_email)}${o.customer_phone ? ` · ${esc(o.customer_phone)}` : ''}</div>
-        <div class="muted">Reservada ${esc(fmtDateTime(o.created_at))}${open ? ` · vence ${esc(fmtDateTime(o.expires_at))}` : ''}</div>
-        <table style="margin:.5rem 0"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td>
+        <div class="order-head"><div><b>#${o.id} · ${esc(o.customer_name)}</b>
+          <div class="order-meta"><span>${esc(o.customer_email)}</span>${o.customer_phone ? `<span>${esc(o.customer_phone)}</span>` : ''}</div></div>
+          <span class="tag ${cls}">${label}</span></div>
+        <div class="order-meta"><span>${icon('clock')}Reservada ${esc(fmtDateTime(o.created_at))}</span>${open ? `<span>Vence ${esc(fmtDateTime(o.expires_at))}</span>` : ''}</div>
+        <table class="order-items"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}</td>
           <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
-        ${o.note ? `<p>📝 ${esc(o.note)}</p>` : ''}
-        <div class="row between"><span class="total" style="font-size:1.3rem">${money(o.total)}</span>
-          <div class="row">
-            ${o.status === 'pendiente' ? `<button class="btn" data-ready="${o.id}">Marcar lista</button>` : ''}
-            ${wa ? `<a class="btn whatsapp" href="${esc(wa)}" target="_blank" rel="noopener">Avisar por WhatsApp</a>` : ''}
-            ${open ? `<button class="btn" style="background:var(--ok)" data-deliver="${o.id}">Entregar y cobrar</button>
-              <button class="link" data-cancel="${o.id}">cancelar</button>` : ''}
+        ${o.note ? `<p class="order-note">${icon('note')}<span>${esc(o.note)}</span></p>` : ''}
+        <div class="order-foot"><span class="total">${money(o.total)}</span>
+          <div class="order-actions">
+            ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar</button>` : ''}
+            ${o.status === 'pendiente' ? `<button class="btn secondary" data-ready="${o.id}">${icon('check')}Marcar lista</button>` : ''}
+            ${wa ? `<a class="btn whatsapp" href="${esc(wa)}" target="_blank" rel="noopener">${icon('chat')}Avisar</a>` : ''}
+            ${open ? `<button class="btn ok" data-deliver="${o.id}">Entregar y cobrar</button>` : ''}
           </div></div></div>`;
-    }).join('') || '<div class="card muted">No hay reservas en este estado.</div>'}`;
+    }).join('') || `<div class="card empty-state">${icon('package')}<p>No hay reservas en este estado.</p></div>`}`;
 
   $('#main').onclick = (e) => {
     const d = e.target.dataset;
@@ -498,9 +510,11 @@ async function viewReservas() {
 // ---------- CLIENTES ----------
 async function viewClientes() {
   const list = await get('/customers');
-  $('#main').innerHTML = `<h2>Clientes</h2><p class="muted">Cuentas creadas desde el catálogo. Si alguien olvida su contraseña, le podés poner una nueva.</p>
-    ${list.map((c) => `<div class="card row between"><div><b>${esc(c.name)}</b><div class="muted">${esc(c.email)}${c.phone ? ` · ${esc(c.phone)}` : ''}</div></div>
-      <button class="link" data-pw="${c.id}">nueva contraseña</button></div>`).join('') || '<div class="card muted">Todavía no hay clientes registrados.</div>'}`;
+  $('#main').innerHTML = `<div class="page-head"><h2>Clientes</h2></div><p class="page-sub">Cuentas creadas desde el catálogo. Si alguien olvida su contraseña, le podés poner una nueva.</p>
+    ${list.map((c) => `<div class="card item"><div class="item-main row" style="flex-wrap:nowrap;gap:.8rem"><span class="avatar">${esc(c.name.trim()[0]?.toUpperCase() ?? '')}</span>
+        <div style="min-width:0"><b>${esc(c.name)}</b><div class="muted" style="overflow-wrap:anywhere">${esc(c.email)}${c.phone ? ` · ${esc(c.phone)}` : ''}</div></div></div>
+      <div class="item-actions"><button class="link" data-pw="${c.id}">${icon('key')}Nueva contraseña</button></div></div>`).join('')
+      || `<div class="card empty-state">${icon('users')}<p>Todavía no hay clientes registrados.</p></div>`}`;
   $('#main').onclick = (e) => {
     const id = +e.target.dataset.pw; if (!id) return;
     const c = list.find((x) => x.id === id);

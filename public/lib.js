@@ -22,21 +22,31 @@ export async function request(method, url, body) {
 }
 
 let toastTimer;
+// El aviso usa popover (si el navegador lo soporta) para quedar por encima de los diálogos abiertos.
 export function toast(msg, err = false) {
   const t = $('#toast');
   t.textContent = msg;
-  t.className = 'show' + (err ? ' err' : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.className = ''), 2600);
+  if (t.showPopover) {
+    if (t.matches(':popover-open')) t.hidePopover();
+    t.showPopover();
+  }
+  t.className = err ? 'err' : '';
+  void t.offsetWidth; // fuerza el estilo inicial para que se vea la transición
+  t.classList.add('show');
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastTimer = setTimeout(() => t.hidePopover?.(), 250);
+  }, 2800);
 }
 
 export async function safe(fn) {
   try { return await fn(); } catch (e) { toast(e.message, true); }
 }
 
-// Color estable a partir de un texto (para las fichas sin foto).
-export function colorFor(text) {
+// Tono estable a partir de un texto (para las fichas sin foto).
+export function hueFor(text) {
   let h = 0;
   for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return `hsl(${h} 45% 55%)`;
+  return h;
 }
