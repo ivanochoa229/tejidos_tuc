@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../src/db.js';
+import { createApp } from '../src/server.js';
+
+async function start(opts = {}) {
+  const server = createApp({ db: openDb(':memory:'), ...opts });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://localhost:${server.address().port}`;
+  const call = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, {
+      method, headers: { 'content-type': 'application/json', ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text() };
+  };
+  return { server, call };
+}
+
+test('flujo completo: producto, promo, venta, stock y anulación', async (t) => {
+  const { server, call } = await start();
+  t.after(() => server.close());
+
+  const cat = (await call('POST', '/api/categories', { name: 'Hilos' })).body;
+  const p = (await call('POST', '/api/products', { name: 'Hilo rojo', category_id: cat.id, cost: 500, price: 1000, stock: 10, min_stock: 3 })).body;
+  assert.equal(p.category, 'Hilos');
+
+  await call('POST', '/api/promotions', { name: '3x2 hilos', kind: 'nxm', buy_qty: 3, pay_qty: 2, scope: 'category', target_id: cat.id });
+
+  const q = await call('POST', '/api/sales/quote', { items: [{ product_id: p.id, qty: 3 }] });
+  assert.equal(q.body.total, 2000);
+  assert.equal(q.body.items[0].promo_name, '3x2 hilos');
+  assert.equal((await call('GET', `/api/products`)).body[0].stock, 10, 'cotizar no toca el stock');
+
+  const sale = (await call('POST', '/api/sales', { items: [{ product_id: p.id, qty: 3 }], payment_method: 'tarjeta' })).body;
+  assert.equal(sale.total, 2000);
+  assert.equal((await call('GET', '/api/products')).body[0].stock, 7);
+
+  const rep = (await call('GET', '/api/report')).body;
+  assert.equal(rep.sales, 1);
+  assert.equal(rep.revenue, 2000);
+  assert.equal(rep.profit, 500); // 3*1000 - 1000 desc - 3*500
+  assert.equal(rep.byPayment[0].payment_method, 'tarjeta');
+
+  assert.equal((await call('POST', `/api/sales/${sale.id}/void`)).status, 200);
+  assert.equal((await call('GET', '/api/products')).body[0].stock, 10, 'anular devuelve el stock');
+  assert.equal((await call('POST', `/api/sales/${sale.id}/void`)).status, 400);
+  assert.equal((await call('GET', '/api/report')).body.sales, 0);
+});
+
+test('validaciones', async (t) => {
+  const { server, call } = await start();
+  t.after(() => server.close());
+  assert.equal((await call('POST', '/api/products', { name: '', price: 1 })).status, 400);
+  assert.equal((await call('POST', '/api/products', { name: 'x', price: -5 })).status, 400);
+  assert.equal((await call('POST', '/api/products', { name: 'a', code: 'K', price: 1 })).status, 200);
+  assert.equal((await call('POST', '/api/products', { name: 'b', code: 'K', price: 1 })).status, 409);
+  assert.equal((await call('POST', '/api/promotions', { name: 'x', kind: 'percent', value: 150 })).status, 400);
+  assert.equal((await call('POST', '/api/promotions', { name: 'x', kind: 'nxm', buy_qty: 2, pay_qty: 2 })).status, 400);
+  assert.equal((await call('POST', '/api/sales', { items: [] })).status, 400);
+  assert.equal((await call('POST', '/api/sales', { items: [{ product_id: 999, qty: 1 }] })).status, 404);
+  assert.equal((await call('GET', '/api/nada')).status, 404);
+});
+
+test('contraseña opcional', async (t) => {
+  const { server, call } = await start({ password: 'secreta' });
+  t.after(() => server.close());
+  assert.equal((await call('GET', '/api/products')).status, 401);
+  const ok = 'Basic ' + Buffer.from('mama:secreta').toString('base64');
+  assert.equal((await call('GET', '/api/products', null, { authorization: ok })).status, 200);
+});
