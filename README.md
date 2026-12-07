@@ -27,12 +27,13 @@ Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly qu
 
 - `src/server.js`: servidor HTTP, cookies y archivos estáticos
 - `src/router.js`: router mínimo con permisos por prefijo
-- `src/routes/`: rutas de la API (`auth`, `admin`)
+- `src/routes/`: rutas de la API (`auth`, `admin`, `public`)
 - `src/auth.js`: usuarios, contraseñas y sesiones
 - `src/sales.js`: cálculo y registro de ventas
 - `src/db.js`: esquema SQLite con migraciones (`PRAGMA user_version`)
 - `src/promos.js`: cálculo de promociones (porcentaje, monto fijo, NxM)
-- `public/admin/`: panel de gestión
+- `public/`: catálogo público para clientes (en `/`, pensado para celular)
+- `public/admin/`: panel de gestión (en `/admin/`)
 - `test/`: tests con `node:test`
 
 Los importes se guardan en centavos (enteros) y las cantidades admiten decimales, para vender por metro.
