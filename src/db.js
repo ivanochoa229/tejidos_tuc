@@ -144,6 +144,9 @@ const MIGRATIONS = [
 
   // Costo de envío cobrado junto con la venta (en centavos, ya sumado al total).
   `ALTER TABLE sales ADD COLUMN shipping INTEGER NOT NULL DEFAULT 0;`,
+
+  // Envío anotado en la reserva al avisarle al cliente; se propone al entregarla.
+  `ALTER TABLE orders ADD COLUMN shipping INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

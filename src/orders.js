@@ -79,10 +79,19 @@ export function createOrders(db, sales) {
     return getOrder(id);
   }
 
+  // Anota el costo de envío (en centavos) para avisarle al cliente el total; se usa al entregar.
+  function setShipping(id, shipping) {
+    const o = getOrder(id);
+    if (!ACTIVE.includes(o.status)) throw bad(`La reserva está ${o.status}`);
+    q('UPDATE orders SET shipping=? WHERE id=?').run(sales.parseShipping(shipping), id);
+    return getOrder(id);
+  }
+
   // Entregar: se registra la venta con los precios congelados al reservar (el stock ya estaba descontado).
+  // Si no se indica envío, se usa el anotado en la reserva.
   function deliver(id, { payment_method, shipping } = {}) {
     const o = getOrder(id);
-    const shippingCents = sales.parseShipping(shipping);
+    const shippingCents = sales.parseShipping(shipping ?? o.shipping);
     if (!ACTIVE.includes(o.status)) throw bad(`La reserva está ${o.status}`);
     tx(db, () => {
       const lines = o.items.map((it) => {
@@ -95,7 +104,7 @@ export function createOrders(db, sales) {
         shipping: shippingCents,
         lines,
       }, { deductStock: false });
-      q(`UPDATE orders SET status='entregada', sale_id=? WHERE id=?`).run(saleId, id);
+      q(`UPDATE orders SET status='entregada', sale_id=?, shipping=? WHERE id=?`).run(saleId, shippingCents, id);
     });
     return getOrder(id);
   }
@@ -113,13 +122,30 @@ export function createOrders(db, sales) {
     return due.length;
   }
 
-  const list = ({ status, userId } = {}) => {
-    expire();
+  const filter = ({ status, userId }) => {
     const where = [], args = [];
     if (status) { where.push('o.status=?'); args.push(status); }
     if (userId) { where.push('o.user_id=?'); args.push(userId); }
-    return q(`${orderSql} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY o.id DESC LIMIT 200`)
-      .all(...args).map(withItems);
+    return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', args };
+  };
+
+  const list = ({ status, userId } = {}) => {
+    expire();
+    const f = filter({ status, userId });
+    return q(`${orderSql} ${f.sql} ORDER BY o.id DESC LIMIT 200`).all(...f.args).map(withItems);
+  };
+
+  // Listado paginado para el panel: { orders, total, page, pages }.
+  const PAGE_SIZE = 5;
+  const page = ({ status, page: n } = {}) => {
+    expire();
+    const f = filter({ status });
+    const total = q(`SELECT COUNT(*) AS n FROM orders o ${f.sql}`).get(...f.args).n;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const current = Math.min(pages, Math.max(1, Math.floor(Number(n)) || 1));
+    const orders = q(`${orderSql} ${f.sql} ORDER BY o.id DESC LIMIT ? OFFSET ?`)
+      .all(...f.args, PAGE_SIZE, (current - 1) * PAGE_SIZE).map(withItems);
+    return { orders, total, page: current, pages };
   };
 
   const counts = () => {
@@ -134,5 +160,5 @@ export function createOrders(db, sales) {
     return { reserva_dias: days };
   }
 
-  return { getOrder, create, cancel, markReady, deliver, expire, list, counts, reservaDias, setReservaDias };
+  return { getOrder, create, cancel, markReady, setShipping, deliver, expire, list, page, counts, reservaDias, setReservaDias };
 }

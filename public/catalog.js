@@ -30,20 +30,25 @@ function openSheet(html) {
 }
 sheet.addEventListener('click', (e) => e.target === sheet && sheet.close()); // tocar fuera cierra
 
+// Campo de texto (no type="number"): con el teclado en español el celular pone coma ("1,5")
+// y muchos navegadores leen ese valor como vacío en un campo numérico.
+const parseQty = (v) => Math.max(0, parseFloat(String(v).trim().replace(',', '.')) || 0);
+const fmtQty = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+
 function stepper(value, attrs = '', cls = '') {
   return `<span class="stepper ${cls}"><button type="button" data-step="-1" aria-label="Menos" ${attrs}>${icon('minus')}</button>
-    <input type="number" inputmode="decimal" min="0" step="any" value="${value}" aria-label="Cantidad" ${attrs}>
+    <input type="text" inputmode="decimal" autocomplete="off" value="${fmtQty(value)}" aria-label="Cantidad" ${attrs}>
     <button type="button" data-step="1" aria-label="Más" ${attrs}>${icon('plus')}</button></span>`;
 }
 // Conecta los botones +/− de un stepper con su input.
 function wireStepper(root, step, onChange) {
   const input = $('input', root);
   root.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
-    const v = Math.max(0, Math.round((parseFloat(input.value || 0) + step * +b.dataset.step) * 1000) / 1000);
-    input.value = v;
+    const v = Math.max(0, Math.round((parseQty(input.value) + step * +b.dataset.step) * 1000) / 1000);
+    input.value = fmtQty(v);
     onChange(v);
   }));
-  input.onchange = () => onChange(Math.max(0, parseFloat(input.value) || 0));
+  input.onchange = () => onChange(parseQty(input.value));
 }
 
 // ---------- catálogo ----------
@@ -103,7 +108,8 @@ function showProduct(p) {
   if (!p.available) return;
   wireStepper($('#st', sheet), step, (v) => (qty = v));
   $('#add', sheet).onclick = () => {
-    if (!(qty > 0)) return;
+    qty = parseQty($('#st input', sheet).value); // por si el change del input todavía no llegó
+    if (!(qty > 0)) return toast('Indicá una cantidad', true);
     const line = state.cart.find((l) => l.id === p.id);
     line ? (line.qty = Math.round((line.qty + qty) * 1000) / 1000) : state.cart.push({ id: p.id, qty });
     saveCart();
@@ -197,8 +203,8 @@ async function drawMyOrders(box) {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
     return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b><span class="tag ${cls}">${label}</span></div>
-      <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}</p>
-      <div class="foot"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
+      <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
+      <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
       ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
   }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {

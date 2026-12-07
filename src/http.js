@@ -14,7 +14,8 @@ export const str = (v, field, { required = true, max = 200 } = {}) => {
 };
 export const num = (v, field, { min = 0, def } = {}) => {
   if ((v === undefined || v === null || v === '') && def !== undefined) return def;
-  const n = Number(v);
+  // Acepta coma decimal ("1,5"): es lo que escribe el teclado del celular en español.
+  const n = Number(typeof v === 'string' ? v.trim().replace(',', '.') : v);
   if (!Number.isFinite(n) || n < min) throw bad(`${field} inválido`);
   return n;
 };

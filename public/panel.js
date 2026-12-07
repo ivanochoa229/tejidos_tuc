@@ -3,7 +3,10 @@ import { UNITS, compatible, convert, convertPrice } from '/units.js';
 import { icon } from '/icons.js';
 
 // ---------- utilidades ----------
-const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100) || 0;
+// Los campos numéricos son de texto con teclado decimal: en el celular se escribe "1,5" y
+// un type="number" lo lee como vacío. Se acepta coma o punto.
+const parseNum = (v) => parseFloat(String(v ?? '').trim().replace(',', '.'));
+const toCents = (v) => Math.round(parseNum(v) * 100) || 0;
 const fromCents = (c) => (c / 100).toFixed(2);
 const unitOptions = (units, selected, text = (u) => u) =>
   units.map((u) => `<option value="${u}" ${u === selected ? 'selected' : ''}>${text(u)}</option>`).join('');
@@ -163,18 +166,18 @@ function renderCart(box, q) {
         <span class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${esc(it.unit)}`}</span>
         ${it.promo_name ? `<div class="promo">${icon('tag')}${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}</div>
       <button class="icon-btn rm" data-rm="${i}" aria-label="Quitar">${icon('x')}</button>
-      <div class="ctrl"><input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
+      <div class="ctrl"><input class="qty" type="text" inputmode="decimal" autocomplete="off" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
       ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}</div>
       <span class="amt">${money(it.gross - it.discount)}</span></div>`).join('')}
     <div class="cart-sum"><span>Subtotal ${money(q.subtotal)}</span>${q.discount ? `<span class="promo">Descuentos −${money(q.discount)}</span>` : ''}${shipping ? `<span>Envío +${money(shipping)}</span>` : ''}</div>
     <div class="cart-total"><span>Total</span><span class="total">${money(total)}</span></div>
     <div class="fields"><label>Medio de pago<select class="pay">${PAYMENTS.map((p) => `<option ${p === sale.payment_method ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-    <label>Costo de envío <span class="muted">(opcional)</span><input class="ship" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" value="${esc(sale.shipping)}"></label>
+    <label>Costo de envío <span class="muted">(opcional)</span><input class="ship" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(sale.shipping)}"></label>
     <label>Cliente <span class="muted">(opcional)</span><input class="cust" value="${esc(sale.customer)}"></label></div>
     <div class="cart-actions"><button class="btn big ok sell">${icon('check')}Cobrar ${money(total)}</button>
     <button class="link danger clear">${icon('trash')}Vaciar venta</button></div>`;
   box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
-    const v = parseFloat(inp.value);
+    const v = parseNum(inp.value);
     const line = cart[+inp.dataset.i];
     if (v > 0) line.qty = convert(v, line.unit, line.product.unit);
     drawCart();
@@ -249,8 +252,8 @@ function productForm(p, cats) {
     <label>Costo ($)<input name="cost" inputmode="decimal" value="${fromCents(p.cost)}"></label>
     <label>Precio ($)<input name="price" inputmode="decimal" required value="${fromCents(p.price)}"></label>
     <label>Se vende por<select name="unit">${unitOptions(Object.keys(UNITS), p.unit, (u) => UNITS[u].label)}</select></label>
-    <label>Stock<input name="stock" type="number" step="any" value="${p.stock}"></label>
-    <label>Aviso stock mínimo<input name="min_stock" type="number" step="any" min="0" value="${p.min_stock}"></label>
+    <label>Stock<input name="stock" type="text" inputmode="decimal" autocomplete="off" value="${p.stock}"></label>
+    <label>Aviso stock mínimo<input name="min_stock" type="text" inputmode="decimal" autocomplete="off" value="${p.min_stock}"></label>
     <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>`,
   async (d) => {
     const body = { ...d, cost: toCents(d.cost), price: toCents(d.price), active: d.active === '1' };
@@ -319,9 +322,11 @@ async function photoDialog(p) {
 
 function stockForm(p) {
   openForm(`Ingreso de stock: ${p.name}`, `<p class="muted">Stock actual: ${qtyFmt(p.stock)} ${esc(p.unit)}. Usá un número negativo para descontar.</p>
-    <label>Cantidad a sumar<input name="delta" type="number" step="any" required autofocus></label>
+    <label>Cantidad a sumar<input name="delta" type="text" autocomplete="off" required autofocus></label>
     ${compatible(p.unit).length > 1 ? `<label>En<select name="unit">${unitOptions(compatible(p.unit), p.unit, (u) => UNITS[u].label)}</select></label>` : ''}`,
-  async (d) => { await api('POST', `/products/${p.id}/stock`, { delta: convert(Number(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
+  async (d) => {
+    if (!Number.isFinite(parseNum(d.delta))) throw new Error('Cantidad inválida');
+    await api('POST', `/products/${p.id}/stock`, { delta: convert(parseNum(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
 }
 
 async function categoriesDialog() {
@@ -379,7 +384,7 @@ function promoForm(p, products, cats) {
     <label class="full">Nombre<input name="name" required value="${esc(p.name)}" placeholder="Ej: Liquidación de lanas"></label>
     <label class="full">Tipo<select name="kind" id="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${k === p.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label id="fValue">Valor (% o $)<input name="value" inputmode="decimal" value="${valueShown}"></label>
-    <label id="fMin">Desde cantidad<input name="min_qty" type="number" step="any" min="0.001" value="${p.min_qty}"></label>
+    <label id="fMin">Desde cantidad<input name="min_qty" type="text" inputmode="decimal" autocomplete="off" value="${p.min_qty}"></label>
     <label id="fBuy">Llevás<input name="buy_qty" type="number" min="2" value="${p.buy_qty}"></label>
     <label id="fPay">Pagás<input name="pay_qty" type="number" min="1" value="${p.pay_qty}"></label>
     <label>Aplica a<select name="scope" id="scope"><option value="all">Todo</option><option value="category" ${p.scope === 'category' ? 'selected' : ''}>Una categoría</option><option value="product" ${p.scope === 'product' ? 'selected' : ''}>Un producto</option></select></label>
@@ -448,7 +453,7 @@ async function viewHistorial() {
 const ORDER_STATUS = {
   pendiente: ['Pendiente', 'pending'], lista: ['Lista', 'ok'], entregada: ['Entregada', ''], cancelada: ['Cancelada', ''], vencida: ['Vencida', ''],
 };
-let orderFilter = 'pendiente';
+let orderFilter = 'pendiente', orderPage = 1;
 const fmtDateTime = (s) => new Date(s.replace(' ', 'T')).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 // Link de WhatsApp para números argentinos cargados como "381 555-1234", "0381...", "+54 9 381...".
 function waLink(phone, text) {
@@ -458,8 +463,51 @@ function waLink(phone, text) {
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
 
+function readyMessage(o, shipping) {
+  return `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ya está lista para retirar:\n\n`
+    + o.items.map((i) => `• ${i.name} ×${amount(i.qty, i.unit)}: ${money(i.qty * i.unit_price - i.discount)}`
+      + (i.promo_name ? ` (${i.promo_name})` : '')).join('\n')
+    + (shipping ? `\n• Envío: ${money(shipping)}` : '')
+    + `\n\nTotal: ${money(o.total + shipping)}.`;
+}
+
+// Avisar por WhatsApp: permite anotar el envío (opcional) antes de abrir el chat.
+// Es un enlace y no un window.open para que el navegador no lo bloquee como popup.
+// El envío se guarda mientras se escribe (y con keepalive al tocar Enviar): en el celular,
+// al saltar a WhatsApp la página queda en segundo plano y un pedido común puede cortarse.
+function notifyOrder(o) {
+  dlg.innerHTML = `<h2>Avisar a ${esc(o.customer_name)}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
+    <label>Costo de envío <span class="muted">(opcional)</span><input id="ship" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${o.shipping ? fromCents(o.shipping) : ''}"></label>
+    <p class="muted">Mensaje:</p><p class="order-note" id="msg" style="white-space:pre-line"></p>
+    <div class="form-actions"><a class="btn whatsapp" id="send" target="_blank" rel="noopener">${icon('chat')}Enviar por WhatsApp</a></div>`;
+  const ship = $('#ship', dlg), send = $('#send', dlg);
+  const cents = () => Math.max(0, toCents(ship.value));
+  let saved = o.shipping, timer;
+  const save = () => {
+    clearTimeout(timer);
+    const c = cents();
+    if (c === saved) return;
+    saved = c;
+    fetch(`/api/gestion/orders/${o.id}/shipping`, {
+      method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shipping: c }),
+    }).then((r) => {
+      if (!r.ok) throw new Error();
+      if (!dlg.open) viewReservas();
+    }).catch(() => { saved = null; toast('No se pudo guardar el envío', true); });
+  };
+  const update = () => { const text = readyMessage(o, cents()); $('#msg', dlg).textContent = text; send.href = waLink(o.customer_phone, text); };
+  ship.oninput = () => { update(); clearTimeout(timer); timer = setTimeout(save, 500); };
+  update();
+  dlg.addEventListener('close', () => { save(); viewReservas(); }, { once: true });
+  $('#close', dlg).onclick = () => dlg.close();
+  send.onclick = () => { save(); dlg.close(); };
+  showDlg();
+}
+
 async function viewReservas() {
-  const [orders, counts, settings] = await Promise.all([get(`/orders?status=${orderFilter}`), get('/orders/counts'), get('/settings')]);
+  const [list, counts, settings] = await Promise.all([get(`/orders?status=${orderFilter}&page=${orderPage}`), get('/orders/counts'), get('/settings')]);
+  const { orders } = list;
+  orderPage = list.page;
   $('#main').innerHTML = `<div class="page-head"><h2>Reservas</h2>
       <button class="link" id="days">${icon('clock')}Se guardan ${settings.reserva_dias} días</button></div>
     <div class="chips-row">${Object.entries(ORDER_STATUS).map(([k, [label]]) =>
@@ -467,24 +515,27 @@ async function viewReservas() {
     ${orders.map((o) => {
       const [label, cls] = ORDER_STATUS[o.status];
       const open = o.status === 'pendiente' || o.status === 'lista';
-      const wa = o.status === 'lista' && waLink(o.customer_phone,
-        `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ya está lista para retirar. Total: ${money(o.total)}.`);
+      const wa = o.status === 'lista' && waLink(o.customer_phone, '');
       return `<div class="card">
         <div class="order-head"><div><b>#${o.id} · ${esc(o.customer_name)}</b>
           <div class="order-meta"><span>${esc(o.customer_email)}</span>${o.customer_phone ? `<span>${esc(o.customer_phone)}</span>` : ''}</div></div>
           <span class="tag ${cls}">${label}</span></div>
         <div class="order-meta"><span>${icon('clock')}Reservada ${esc(fmtDateTime(o.created_at))}</span>${open ? `<span>Vence ${esc(fmtDateTime(o.expires_at))}</span>` : ''}</div>
         <table class="order-items"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}</td>
-          <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+          <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}
+          ${o.shipping ? `<tr><td>Envío</td><td></td><td class="n">${money(o.shipping)}</td></tr>` : ''}</tbody></table>
         ${o.note ? `<p class="order-note">${icon('note')}<span>${esc(o.note)}</span></p>` : ''}
-        <div class="order-foot"><span class="total">${money(o.total)}</span>
+        <div class="order-foot"><span class="total">${money(o.total + o.shipping)}</span>
           <div class="order-actions">
             ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar</button>` : ''}
             ${o.status === 'pendiente' ? `<button class="btn secondary" data-ready="${o.id}">${icon('check')}Marcar lista</button>` : ''}
-            ${wa ? `<a class="btn whatsapp" href="${esc(wa)}" target="_blank" rel="noopener">${icon('chat')}Avisar</a>` : ''}
+            ${wa ? `<button class="btn whatsapp" data-notify="${o.id}">${icon('chat')}Avisar</button>` : ''}
             ${open ? `<button class="btn ok" data-deliver="${o.id}">Entregar y cobrar</button>` : ''}
           </div></div></div>`;
-    }).join('') || `<div class="card empty-state">${icon('package')}<p>No hay reservas en este estado.</p></div>`}`;
+    }).join('') || `<div class="card empty-state">${icon('package')}<p>No hay reservas en este estado.</p></div>`}
+    ${list.pages > 1 ? `<div class="pager"><button class="btn secondary" data-page="${list.page - 1}" ${list.page === 1 ? 'disabled' : ''}>Anterior</button>
+      <span class="muted">Página ${list.page} de ${list.pages} · ${list.total} reservas</span>
+      <button class="btn secondary" data-page="${list.page + 1}" ${list.page === list.pages ? 'disabled' : ''}>Siguiente</button></div>` : ''}`;
 
   $('#main').onclick = (e) => {
     const d = e.target.dataset;
@@ -493,12 +544,15 @@ async function viewReservas() {
         <p class="muted">Pasado ese plazo la reserva vence y el stock vuelve a estar disponible. Al marcarla como lista, el plazo se renueva.</p>`,
       async (f) => { await api('PUT', '/settings', f); toast('Guardado'); viewReservas(); });
     }
-    if (d.filter) { orderFilter = d.filter; return safe(viewReservas); }
-    if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; go('reservas'); });
+    if (d.filter) { orderFilter = d.filter; orderPage = 1; return safe(viewReservas); }
+    if (d.page) { orderPage = +d.page; window.scrollTo(0, 0); return safe(viewReservas); }
+    if (d.notify) return notifyOrder(orders.find((o) => o.id === +d.notify));
+    if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; orderPage = 1; go('reservas'); });
     if (d.deliver) {
+      const o = orders.find((x) => x.id === +d.deliver);
       return openForm(`Entregar reserva #${d.deliver}`, `<label>Medio de pago<select name="payment_method">
           ${PAYMENTS.map((p) => `<option>${p}</option>`).join('')}</select></label>
-        <label>Costo de envío <span class="muted">(opcional)</span><input name="shipping" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></label>
+        <label>Costo de envío <span class="muted">(opcional)</span><input name="shipping" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${o?.shipping ? fromCents(o.shipping) : ''}"></label>
         <p class="muted">Se registra como venta con los precios del momento de la reserva. El envío se suma al total.</p>`,
       async (f) => { await api('POST', `/orders/${d.deliver}/deliver`, { ...f, shipping: toCents(f.shipping) }); toast('Entregada y registrada como venta'); go('reservas'); });
     }
