@@ -105,6 +105,9 @@ const MIGRATIONS = [
     discount INTEGER NOT NULL DEFAULT 0,
     promo_name TEXT
   );`,
+
+  // Foto del producto: clave del objeto en R2.
+  `ALTER TABLE products ADD COLUMN image_key TEXT;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

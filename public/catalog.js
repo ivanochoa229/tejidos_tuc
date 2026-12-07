@@ -41,6 +41,7 @@ function cardHtml(p) {
   const promo = p.promos[0];
   return `<button class="pcard ${p.available ? '' : 'off'}" data-id="${p.id}">
     <div class="ph" style="background:${colorFor(p.category ?? p.name)}">${esc(p.name[0]?.toUpperCase())}
+      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : ''}
       ${!p.available ? '<span class="badge gray">Sin stock</span>' : promo ? `<span class="badge">${esc(promo.label)}</span>` : ''}</div>
     <div class="info"><span class="name">${esc(p.name)}</span>
       <span class="price">${p.price_now < p.price ? `<s>${money(p.price)}</s>` : ''}${money(p.price_now)}</span>
@@ -75,7 +76,8 @@ $('#grid').onclick = (e) => {
 function showProduct(p) {
   const step = stepFor(p);
   let qty = step;
-  openSheet(`<h2>${esc(p.name)}</h2>
+  openSheet(`${p.image_url ? `<img class="sheet-img" src="${esc(p.image_url)}" alt="${esc(p.name)}">` : ''}
+    <h2>${esc(p.name)}</h2>
     <div class="muted">${esc(p.category ?? '')}</div>
     <p class="price" style="font-size:1.4rem">${p.price_now < p.price ? `<s>${money(p.price)}</s>` : ''}${money(p.price_now)}
       ${p.unit !== 'u' ? `<span class="muted">por ${esc(p.unit)}</span>` : ''}</p>

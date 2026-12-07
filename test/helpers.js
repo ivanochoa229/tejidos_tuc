@@ -5,10 +5,10 @@ import { createAuth } from '../src/auth.js';
 export const ADMIN = { email: 'admin@test.com', password: 'clave-admin-1', name: 'Admin' };
 
 // Levanta la app con base en memoria y un admin creado. Devuelve un cliente HTTP que guarda la cookie.
-export async function start(t) {
+export async function start(t, opts = {}) {
   const db = openDb(':memory:');
   await createAuth(db).createUser({ ...ADMIN, role: 'admin' });
-  const server = createApp({ db });
+  const server = createApp({ db, r2: null, ...opts });
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
   const base = `http://localhost:${server.address().port}`;

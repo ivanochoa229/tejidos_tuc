@@ -8,6 +8,7 @@ import { createRouter } from './router.js';
 import { createSales } from './sales.js';
 import { createAuth, requireAdmin, requireUser, SESSION_MAX_AGE } from './auth.js';
 import { createOrders } from './orders.js';
+import { createR2 } from './r2.js';
 import { adminRoutes } from './routes/admin.js';
 import { meRoutes } from './routes/me.js';
 import { authRoutes } from './routes/auth.js';
@@ -36,15 +37,15 @@ async function readJson(req) {
   try { return chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}; } catch { throw new HttpError(400, 'JSON inválido'); }
 }
 
-export function createApp({ db = openDb(process.env.DB_PATH) } = {}) {
+export function createApp({ db = openDb(process.env.DB_PATH), r2 = createR2() } = {}) {
   const auth = createAuth(db);
   const sales = createSales(db);
   const orders = createOrders(db, sales);
   const router = createRouter();
   router.mount('/api/auth', authRoutes(auth));
-  router.mount('/api/public', publicRoutes(db, sales));
+  router.mount('/api/public', publicRoutes(db, sales, r2));
   router.mount('/api/me', meRoutes(orders), requireUser);
-  router.mount('/api/admin', adminRoutes(db, sales, auth, orders), requireAdmin);
+  router.mount('/api/admin', adminRoutes(db, sales, auth, orders, r2), requireAdmin);
 
   // Vence reservas vencidas al arrancar y cada 15 minutos (devuelve su stock).
   orders.expire();

@@ -152,18 +152,22 @@ async function viewProductos() {
   const draw = () => {
     const t = $('#q').value.toLowerCase();
     $('#rows').innerHTML = products.filter((p) => !t || (p.name + (p.code ?? '')).toLowerCase().includes(t)).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}">
-      <td>${esc(p.name)}<div class="muted">${esc(p.code ?? '')}</div></td><td>${esc(p.category ?? '—')}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : ''}
+        <div>${esc(p.name)}<div class="muted">${esc(p.code ?? '')}</div></div></div></td><td>${esc(p.category ?? '—')}</td>
       <td class="n">${money(p.cost)}</td><td class="n">${money(p.price)}</td>
       <td class="n"><span class="tag ${p.stock <= p.min_stock ? 'warn' : 'ok'}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></td>
-      <td class="n"><button class="link" data-stock="${p.id}">+stock</button><button class="link" data-edit="${p.id}">editar</button></td></tr>`).join('');
+      <td class="n"><button class="link" data-stock="${p.id}">+stock</button><button class="link" data-photo="${p.id}">foto</button><button class="link" data-edit="${p.id}">editar</button></td></tr>`).join('');
   };
   $('#q').oninput = draw; draw();
   $('#new').onclick = () => productForm(null, cats);
   $('#cats').onclick = () => categoriesDialog();
   $('#rows').onclick = (e) => {
-    const id = +(e.target.dataset.edit || e.target.dataset.stock); if (!id) return;
+    const d = e.target.dataset;
+    const id = +(d.edit || d.stock || d.photo); if (!id) return;
     const p = products.find((x) => x.id === id);
-    e.target.dataset.edit ? productForm(p, cats) : stockForm(p);
+    if (d.edit) productForm(p, cats);
+    else if (d.stock) stockForm(p);
+    else photoDialog(p);
   };
 }
 
@@ -184,6 +188,48 @@ function productForm(p, cats) {
     await (p.id ? api('PUT', `/products/${p.id}`, body) : api('POST', '/products', body));
     toast('Producto guardado'); viewProductos();
   });
+}
+
+// ---------- fotos (se suben directo a Cloudflare R2) ----------
+// Achica la foto en el celular antes de subirla: máximo 1200 px, WebP (o JPEG si el navegador no soporta WebP).
+async function shrinkImage(file, max = 1200) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const toBlob = (type) => new Promise((r) => canvas.toBlob(r, type, 0.82));
+  const webp = await toBlob('image/webp');
+  return webp?.type === 'image/webp' ? webp : toBlob('image/jpeg');
+}
+
+async function photoDialog(p) {
+  const { images } = await get('/config');
+  if (!images) return toast('Las fotos todavía no están configuradas en el servidor (Cloudflare R2).', true);
+  dlg.innerHTML = `<h2>Foto: ${esc(p.name)}</h2>
+    <div id="photoBox">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" style="width:100%;border-radius:12px">` : '<p class="muted">Sin foto.</p>'}</div>
+    <label class="btn" style="text-align:center;margin:.8rem 0;color:#fff">📷 ${p.image_url ? 'Cambiar foto' : 'Sacar o elegir foto'}
+      <input type="file" accept="image/*" id="file" hidden></label>
+    <div class="row between">${p.image_url ? '<button class="btn danger" id="rmPhoto">Quitar foto</button>' : '<span></span>'}
+      <button class="btn secondary" id="close">Cerrar</button></div>`;
+  $('#close', dlg).onclick = () => dlg.close();
+  $('#rmPhoto', dlg)?.addEventListener('click', () => safe(async () => {
+    await api('DELETE', `/products/${p.id}/image`);
+    dlg.close(); toast('Foto quitada'); viewProductos();
+  }));
+  $('#file', dlg).onchange = (e) => safe(async () => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('#photoBox', dlg).innerHTML = '<p class="muted">Subiendo foto…</p>';
+    const blob = await shrinkImage(file);
+    const { key, upload_url } = await api('POST', `/products/${p.id}/image-upload`, { content_type: blob.type, size: blob.size });
+    const up = await fetch(upload_url, { method: 'PUT', headers: { 'content-type': blob.type }, body: blob });
+    if (!up.ok) throw new Error('No se pudo subir la foto');
+    await api('PUT', `/products/${p.id}/image`, { key });
+    dlg.close(); toast('Foto guardada'); viewProductos();
+  });
+  dlg.showModal();
 }
 
 function stockForm(p) {

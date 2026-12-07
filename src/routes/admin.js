@@ -1,9 +1,20 @@
+import { randomBytes } from 'node:crypto';
 import { bad, notFound, str, num, int, date, bool, unique } from '../http.js';
 
 // Rutas del panel de gestión (solo admin). Se montan en /api/admin.
-export function adminRoutes(db, sales, auth, orders) {
+const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+export function adminRoutes(db, sales, auth, orders, r2) {
   const q = (sql) => db.prepare(sql);
-  const { productSql, getProduct, allPromos } = sales;
+  const { productSql, allPromos } = sales;
+  const withImage = (p) => ({ ...p, image_url: r2 && p.image_key ? r2.publicUrl(p.image_key) : null });
+  const getProduct = (id) => withImage(sales.getProduct(id));
+  const needR2 = () => {
+    if (!r2) throw bad('Las fotos no están configuradas (faltan las variables R2_* del servidor)');
+  };
+  // Borrado en segundo plano: si falla, queda un archivo huérfano pero no se interrumpe al usuario.
+  const removeImage = (key) => key && r2?.remove(key).catch((e) => console.error('No se pudo borrar la foto', key, e.message));
   const exists = (table, id) => !!q(`SELECT 1 FROM ${table} WHERE id=?`).get(id);
 
   function productInput(b) {
@@ -84,7 +95,37 @@ export function adminRoutes(db, sales, auth, orders) {
     ['DELETE', '/categories/:id', ({ params }) => { q('DELETE FROM categories WHERE id=?').run(params.id); return { ok: true }; }],
 
     ['GET', '/products', ({ query }) =>
-      q(`${productSql} ${query.get('all') === '1' ? '' : 'WHERE p.active=1'} ORDER BY p.name`).all()],
+      q(`${productSql} ${query.get('all') === '1' ? '' : 'WHERE p.active=1'} ORDER BY p.name`).all().map(withImage)],
+
+    ['GET', '/config', () => ({ images: !!r2 })],
+    // 1) Pide una URL firmada para que el navegador suba la foto directo a R2.
+    ['POST', '/products/:id/image-upload', ({ params, body }) => {
+      needR2();
+      getProduct(params.id);
+      const ext = IMAGE_TYPES[body.content_type];
+      if (!ext) throw bad('La foto debe ser WebP o JPEG');
+      const size = int(body.size, 'tamaño', { min: 1 });
+      if (size > MAX_IMAGE_BYTES) throw bad('La foto es demasiado grande (máximo 2 MB)');
+      const key = `products/${params.id}-${randomBytes(6).toString('hex')}.${ext}`;
+      return { key, upload_url: r2.uploadUrl(key, body.content_type, size) };
+    }],
+    // 2) Confirma la subida: verifica que el archivo exista y lo asigna al producto.
+    ['PUT', '/products/:id/image', async ({ params, body }) => {
+      needR2();
+      const old = getProduct(params.id).image_key;
+      const key = String(body.key ?? '');
+      if (!new RegExp(`^products/${params.id}-[0-9a-f]{12}\\.(webp|jpg)$`).test(key)) throw bad('Foto inválida');
+      if (!(await r2.exists(key))) throw bad('La foto no llegó a subirse, probá de nuevo');
+      q('UPDATE products SET image_key=? WHERE id=?').run(key, params.id);
+      if (old && old !== key) removeImage(old);
+      return getProduct(params.id);
+    }],
+    ['DELETE', '/products/:id/image', ({ params }) => {
+      const old = getProduct(params.id).image_key;
+      q('UPDATE products SET image_key=NULL WHERE id=?').run(params.id);
+      removeImage(old);
+      return getProduct(params.id);
+    }],
     ['POST', '/products', ({ body }) => unique(() => getProduct(insert('products', productInput(body))))],
     ['PUT', '/products/:id', ({ params, body }) =>
       unique(() => { update('products', params.id, productInput(body)); return getProduct(params.id); })],

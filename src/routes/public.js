@@ -2,7 +2,7 @@ import { notFound, num } from '../http.js';
 import { priceLines, promosFor, promoLabel } from '../promos.js';
 
 // Rutas públicas del catálogo (sin login). Nunca exponen costo ni stock exacto.
-export function publicRoutes(db, sales) {
+export function publicRoutes(db, sales, r2) {
   const q = (sql) => db.prepare(sql);
   const money = (c) => (c / 100).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
 
@@ -12,6 +12,7 @@ export function publicRoutes(db, sales) {
       id: p.id, name: p.name, category_id: p.category_id, category: p.category, unit: p.unit,
       price: p.price, price_now: p.price - line.discount,
       available: p.stock > 0,
+      image_url: r2 && p.image_key ? r2.publicUrl(p.image_key) : null,
       promos: promosFor(p, promos).map((x) => ({ name: x.name, label: promoLabel(x, money) })),
     };
   }
