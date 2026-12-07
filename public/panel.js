@@ -56,6 +56,21 @@ function openForm(title, html, onSubmit) {
   showDlg();
 }
 
+// Confirmación con la estética del panel (en vez del confirm() del navegador).
+// Devuelve una promesa: true si se confirma, false si se cancela o se cierra.
+function confirmDlg({ title, body = '', ok = 'Confirmar', danger = false }) {
+  return new Promise((resolve) => {
+    let result = false;
+    dlg.innerHTML = `<h2>${esc(title)}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>${body}
+      <div class="form-actions"><button type="button" class="btn secondary" id="no">Volver</button>
+        <button type="button" class="btn ${danger ? 'danger' : ''}" id="yes">${ok}</button></div>`;
+    $('#close', dlg).onclick = $('#no', dlg).onclick = () => dlg.close();
+    $('#yes', dlg).onclick = () => { result = true; dlg.close(); };
+    dlg.addEventListener('close', () => resolve(result), { once: true });
+    showDlg();
+  });
+}
+
 // ---------- navegación ----------
 const views = {
   venta: viewVenta, reservas: viewReservas, productos: viewProductos, historial: viewHistorial,
@@ -478,6 +493,25 @@ function promoForm(p, products, cats) {
 }
 
 // ---------- VENTAS / RESUMEN ----------
+// Porcentaje entero de una parte sobre un total ("—" si el total es 0).
+const pct = (part, total) => (total > 0 ? `${Math.round((part / total) * 100)}%` : '—');
+
+// Productos, envío y total de una venta (en el detalle y al confirmar la anulación).
+// Con withCost muestra también el costo de cada línea (el del último ingreso al momento de vender) y la ganancia.
+function saleDetailHtml(s, { withCost = false } = {}) {
+  const net = (i) => i.qty * i.unit_price - i.discount;
+  const cost = Math.round(s.items.reduce((a, i) => a + i.qty * i.unit_cost, 0));
+  const products = s.items.reduce((a, i) => a + net(i), 0);
+  const costLine = (i) => !withCost ? ''
+    : i.unit_cost ? `<div class="muted">Costo ${money(Math.round(i.qty * i.unit_cost))} · ganancia ${money(Math.round(net(i) - i.qty * i.unit_cost))}</div>`
+    : '<div class="muted">Sin costo cargado</div>';
+  return `<table class="order-items"><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}<div class="muted">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</div>${costLine(i)}</td><td class="n">${money(net(i))}</td></tr>`).join('')}
+    ${s.shipping ? `<tr><td>Envío</td><td class="n">${money(s.shipping)}</td></tr>` : ''}</tbody></table>
+  <div class="cart-total"><span>Total</span><span class="total">${money(s.total)}</span></div>
+  ${withCost ? `<div class="kv"><span>Costo de los productos <span class="muted">(${pct(cost, products)} de lo cobrado)</span></span><b>${money(cost)}</b></div>
+    <div class="kv"><span>Ganancia estimada <span class="muted">(sin envío)</span></span><b>${money(Math.round(products - cost))}</b></div>` : ''}`;
+}
+
 async function viewHistorial() {
   const main = $('#main');
   main.innerHTML = `<div class="page-head"><h2>Ventas</h2><div class="date-range">
@@ -502,12 +536,16 @@ async function viewHistorial() {
     $('#rep').innerHTML = `<div class="stats">
       <div class="stat hl"><span class="label">Ingresos</span><b>${money(r.revenue)}</b></div>
       <div class="stat"><span class="label">Ventas</span><b>${r.sales}</b></div>
-      <div class="stat"><span class="label">Ganancia estimada</span><b>${money(r.profit)}</b></div>
+      <div class="stat"><span class="label">Costo de lo vendido</span><b>${money(r.cost)}</b><span class="sub">${pct(r.cost, r.products)} de lo cobrado en productos</span></div>
+      <div class="stat"><span class="label">Ganancia estimada</span><b>${money(r.profit)}</b><span class="sub">margen ${pct(r.profit, r.products)}</span></div>
       <div class="stat"><span class="label">Descontado en promos</span><b>${money(r.discounts)}</b></div>
       ${r.shipping ? `<div class="stat"><span class="label">Envíos cobrados</span><b>${money(r.shipping)}</b></div>` : ''}</div>
+      ${r.no_cost ? `<p class="notice warn">${icon('alert')}<span>${r.no_cost === 1 ? 'Una línea de venta se hizo' : `${r.no_cost} líneas de venta se hicieron`} cuando el producto todavía no tenía costo:
+        cuentan con costo $0, así que la ganancia figura más alta. Las ventas guardan el costo del momento, por eso cargar el costo después no las cambia.</span></p>` : ''}
       <div class="grid two"><div>
       <div class="card table-wrap"><h3>Detalle</h3><div id="salesBox"></div></div></div><div>
-      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="kv"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="kv"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span>
+        <br><span class="muted small">${t.cost ? `costo ${money(t.cost)} · ganancia ${money(Math.round(t.revenue - t.cost))}` : 'sin costo cargado'}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="kv"><span style="text-transform:capitalize">${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>${icon('alert')}Stock bajo</h3>${r.lowStock.map((p) => `<div class="kv"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
     await drawSales();
@@ -516,13 +554,22 @@ async function viewHistorial() {
       if (d.page) { page = +d.page; return safe(async () => { await drawSales(); toTop(); }); }
       if (d.view) safe(async () => {
         const s = await get(`/sales/${d.view}`);
-        dlg.innerHTML = `<h2>Venta #${s.id}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
-          <table class="order-items"><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}<div class="muted">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</div></td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}
-          ${s.shipping ? `<tr><td>Envío</td><td class="n">${money(s.shipping)}</td></tr>` : ''}</tbody></table>
-          <div class="cart-total"><span>Total</span><span class="total">${money(s.total)}</span></div>`;
+        dlg.innerHTML = `<h2>Venta #${s.id}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>${saleDetailHtml(s, { withCost: true })}`;
         $('#close', dlg).onclick = () => dlg.close(); showDlg();
       });
-      if (d.void && confirm('¿Anular la venta? Se devuelve el stock.')) safe(async () => { await api('POST', `/sales/${d.void}/void`); toast('Venta anulada'); load(); });
+      if (d.void) safe(async () => {
+        const s = await get(`/sales/${d.void}`);
+        const yes = await confirmDlg({
+          title: `¿Anular la venta #${s.id}?`, ok: `${icon('ban')}Anular venta`, danger: true,
+          body: `<p class="muted">${esc(s.created_at.slice(0, 16))} · ${esc(s.payment_method)}${s.customer ? ` · ${esc(s.customer)}` : ''}</p>
+            ${saleDetailHtml(s)}
+            <p class="notice warn">${icon('alert')}<span>El stock de estos productos vuelve a estar disponible y la venta deja de contar en los reportes. No se puede deshacer.</span></p>`,
+        });
+        if (!yes) return;
+        await api('POST', `/sales/${s.id}/void`);
+        toast('Venta anulada');
+        load();
+      });
     };
   });
   $('#from').onchange = $('#to').onchange = () => { page = 1; load(); }; load();

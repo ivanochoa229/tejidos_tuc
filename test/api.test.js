@@ -31,6 +31,10 @@ test('flujo completo: producto, promo, venta, stock y anulación', async (t) => 
   assert.equal(rep.sales, 1);
   assert.equal(rep.revenue, 2000);
   assert.equal(rep.profit, 500); // 3*1000 - 1000 desc - 3*500
+  assert.equal(rep.products, 2000);
+  assert.equal(rep.cost, 1500);
+  assert.equal(rep.no_cost, 0);
+  assert.deepEqual(rep.top.map((x) => [x.revenue, x.cost]), [[2000, 1500]]);
   assert.equal(rep.byPayment[0].payment_method, 'tarjeta');
 
   assert.equal((await call('POST', `${A}/sales/${sale.id}/void`, {})).status, 200);
@@ -81,4 +85,23 @@ test('el listado de ventas se pagina', async (t) => {
   assert.equal(small.pages, 3);
   assert.equal(small.sales.length, 7);
   assert.equal((await call('GET', `${A}/sales?size=1000`)).body.sales.length, 23, 'máximo 50 por página');
+});
+
+test('resumen: costo de lo vendido, sin contar el envío, y productos sin costo cargado', async (t) => {
+  const { client } = await start(t);
+  const call = client();
+  await call.login();
+  const A = '/api/gestion';
+  const lana = (await call('POST', `${A}/products`, { name: 'Lana', price: 1000 })).body;
+  await call('POST', `${A}/products/${lana.id}/stock`, { delta: 10, cost: 600 });
+  const boton = (await call('POST', `${A}/products`, { name: 'Botón', price: 200 })).body;
+  await call('POST', `${A}/products/${boton.id}/stock`, { kind: 'ajuste', delta: 10 }); // sin costo
+
+  await call('POST', `${A}/sales`, { items: [{ product_id: lana.id, qty: 2 }, { product_id: boton.id, qty: 1 }], shipping: 500 });
+  const rep = (await call('GET', `${A}/report`)).body;
+  assert.equal(rep.revenue, 2700, 'incluye el envío');
+  assert.equal(rep.products, 2200, 'sin el envío');
+  assert.equal(rep.cost, 1200);
+  assert.equal(rep.profit, 1000);
+  assert.equal(rep.no_cost, 1);
 });

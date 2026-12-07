@@ -82,15 +82,24 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     const totals = q(`SELECT COUNT(*) AS sales, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(discount),0) AS discounts,
                       COALESCE(SUM(shipping),0) AS shipping
                       FROM sales WHERE ${where}`).get(from, to);
-    const profit = q(`SELECT COALESCE(SUM(si.qty*si.unit_price - si.discount - si.qty*si.unit_cost),0) AS profit
-                      FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}`).get(from, to).profit;
-    const top = q(`SELECT si.name, si.unit, SUM(si.qty) AS qty, SUM(si.qty*si.unit_price - si.discount) AS revenue
+    // products: lo cobrado por productos (sin envío); cost: lo que costaron al último ingreso de stock.
+    // no_cost: líneas vendidas sin costo cargado (su ganancia figura como si costaran 0).
+    const items = q(`SELECT COALESCE(SUM(si.qty*si.unit_price - si.discount),0) AS products,
+                     COALESCE(SUM(si.qty*si.unit_cost),0) AS cost, COALESCE(SUM(si.unit_cost = 0),0) AS no_cost
+                     FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}`).get(from, to);
+    const top = q(`SELECT si.name, si.unit, SUM(si.qty) AS qty, SUM(si.qty*si.unit_price - si.discount) AS revenue,
+                   SUM(si.qty*si.unit_cost) AS cost
                    FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}
-                   GROUP BY si.name, si.unit ORDER BY revenue DESC LIMIT 10`).all(from, to);
+                   GROUP BY si.name, si.unit ORDER BY revenue DESC LIMIT 10`).all(from, to)
+      .map((t) => ({ ...t, cost: Math.round(t.cost) }));
     const byPayment = q(`SELECT payment_method, COUNT(*) AS sales, SUM(total) AS total FROM sales
                          WHERE ${where} GROUP BY payment_method ORDER BY total DESC`).all(from, to);
     const lowStock = q(`${productSql} WHERE p.active=1 AND p.stock <= p.min_stock ORDER BY p.stock`).all();
-    return { ...totals, profit: Math.round(profit), top, byPayment, lowStock };
+    const cost = Math.round(items.cost);
+    return {
+      ...totals, products: Math.round(items.products), cost, profit: Math.round(items.products) - cost,
+      no_cost: items.no_cost, top, byPayment, lowStock,
+    };
   }
 
   const today = () => new Date().toLocaleDateString('sv-SE');
