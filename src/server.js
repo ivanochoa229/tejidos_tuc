@@ -2,58 +2,82 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
 import { openDb } from './db.js';
-import { createApi, HttpError } from './api.js';
+import { HttpError } from './http.js';
+import { createRouter } from './router.js';
+import { createSales } from './sales.js';
+import { createAuth, requireAdmin, SESSION_MAX_AGE } from './auth.js';
+import { adminRoutes } from './routes/admin.js';
+import { authRoutes } from './routes/auth.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const SECURE = process.env.NODE_ENV === 'production';
 
-export function createApp({ db = openDb(process.env.DB_PATH), password = process.env.APP_PASSWORD } = {}) {
-  const api = createApi(db);
+const parseCookies = (h = '') =>
+  Object.fromEntries(h.split(';').map((c) => c.trim().split('=')).filter(([k]) => k).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
 
-  const authorized = (req) => {
-    if (!password) return true;
-    const given = Buffer.from((req.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString().split(':').slice(1).join(':');
-    const a = Buffer.from(given), b = Buffer.from(password);
-    return a.length === b.length && timingSafeEqual(a, b);
-  };
+const sessionCookie = (token) =>
+  `sid=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? SESSION_MAX_AGE : 0}${SECURE ? '; Secure' : ''}`;
+
+async function readJson(req) {
+  // Exigir JSON en escrituras impide que otros sitios envíen formularios con la cookie (CSRF).
+  if (!(req.headers['content-type'] ?? '').includes('application/json')) throw new HttpError(415, 'Se esperaba JSON');
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 1e6) throw new HttpError(413, 'Demasiado grande');
+    chunks.push(c);
+  }
+  try { return chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}; } catch { throw new HttpError(400, 'JSON inválido'); }
+}
+
+export function createApp({ db = openDb(process.env.DB_PATH) } = {}) {
+  const auth = createAuth(db);
+  const sales = createSales(db);
+  const router = createRouter();
+  router.mount('/api/auth', authRoutes(auth));
+  router.mount('/api/admin', adminRoutes(db, sales, auth), requireAdmin);
 
   const send = (res, status, body, type = 'application/json') => {
-    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
   };
 
+  async function handleApi(req, res, url) {
+    const token = parseCookies(req.headers.cookie).sid || null;
+    const ctx = {
+      method: req.method, path: url.pathname, query: url.searchParams, ip: req.socket.remoteAddress,
+      token, user: auth.userFromToken(token),
+      body: req.method === 'POST' || req.method === 'PUT' ? await readJson(req) : {},
+      setSession: (t) => res.setHeader('set-cookie', sessionCookie(t)),
+    };
+    send(res, 200, await router.handle(ctx));
+  }
+
+  async function handleStatic(res, url) {
+    let file = normalize(decodeURIComponent(url.pathname));
+    if (file.includes('..')) throw new HttpError(404, 'No encontrado');
+    if (file.endsWith('/')) file += 'index.html';
+    let content;
+    try { content = await readFile(join(PUBLIC, file)); } catch { throw new HttpError(404, 'No encontrado'); }
+    send(res, 200, content, TYPES[extname(file)] ?? 'application/octet-stream');
+  }
+
   return createServer(async (req, res) => {
     try {
-      if (!authorized(req)) {
-        res.writeHead(401, { 'www-authenticate': 'Basic realm="Tejidos"' });
-        return res.end();
-      }
       const url = new URL(req.url, 'http://x');
-      if (url.pathname.startsWith('/api/')) {
-        let body;
-        if (req.method === 'POST' || req.method === 'PUT') {
-          const chunks = [];
-          let size = 0;
-          for await (const c of req) { size += c.length; if (size > 1e6) throw new HttpError(413, 'Demasiado grande'); chunks.push(c); }
-          try { body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}; } catch { throw new HttpError(400, 'JSON inválido'); }
-        }
-        return send(res, 200, await api(req.method, url.pathname, body, url.searchParams));
-      }
-      const file = normalize(url.pathname === '/' ? '/index.html' : url.pathname);
-      if (file.includes('..')) throw new HttpError(404, 'No encontrado');
-      let content;
-      try { content = await readFile(join(PUBLIC, file)); } catch { throw new HttpError(404, 'No encontrado'); }
-      send(res, 200, content, TYPES[extname(file)] ?? 'application/octet-stream');
+      if (url.pathname === '/admin') { res.writeHead(301, { location: '/admin/' }); return res.end(); }
+      await (url.pathname.startsWith('/api/') ? handleApi(req, res, url) : handleStatic(res, url));
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
-      send(res, e.status ?? 500, { error: e instanceof HttpError ? e.message : 'Error interno' });
+      if (!res.headersSent) send(res, e.status ?? 500, { error: e instanceof HttpError ? e.message : 'Error interno' });
     }
   });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  createApp().listen(port, () => console.log(`Tejidos TUC en http://localhost:${port}`));
+  createApp().listen(port, () => console.log(`Tejidos TUC en http://localhost:${port}  (panel: /admin/)`));
 }
