@@ -44,6 +44,9 @@ export function createSales(db) {
     })),
   });
 
+  // Costo de envío opcional, en centavos.
+  const parseShipping = (v) => int(v, 'costo de envío', { def: 0 });
+
   function getSale(id) {
     const sale = q('SELECT * FROM sales WHERE id=?').get(id);
     if (!sale) throw notFound();
@@ -52,12 +55,13 @@ export function createSales(db) {
 
   // Guarda una venta con precios ya calculados. Debe llamarse dentro de tx().
   // lines: [{ product_id, name, qty, unit, unit_price, unit_cost, discount, promo_name }]
-  function recordSale({ customer, payment_method, lines }, { deductStock = true } = {}) {
+  // shipping: costo de envío en centavos, se suma al total.
+  function recordSale({ customer, payment_method, shipping = 0, lines }, { deductStock = true } = {}) {
     const subtotal = lines.reduce((s, l) => s + Math.round(l.qty * l.unit_price), 0);
     const discount = lines.reduce((s, l) => s + l.discount, 0);
-    const { lastInsertRowid } = q(`INSERT INTO sales (customer, payment_method, subtotal, discount, total)
-                                   VALUES (?,?,?,?,?)`)
-      .run(customer ?? null, payment_method || 'efectivo', subtotal, discount, subtotal - discount);
+    const { lastInsertRowid } = q(`INSERT INTO sales (customer, payment_method, subtotal, discount, shipping, total)
+                                   VALUES (?,?,?,?,?,?)`)
+      .run(customer ?? null, payment_method || 'efectivo', subtotal, discount, shipping, subtotal - discount + shipping);
     const id = Number(lastInsertRowid);
     for (const l of lines) {
       q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit, unit_price, unit_cost, discount, promo_name)
@@ -71,12 +75,13 @@ export function createSales(db) {
   function createSale(b) {
     const payment_method = str(b.payment_method, 'medio de pago', { required: false });
     const customer = str(b.customer, 'cliente', { required: false });
+    const shipping = parseShipping(b.shipping);
     const r = quote(b.items);
     const lines = r.priced.map((l) => ({
       product_id: l.product.id, name: l.product.name, qty: l.qty, unit: l.product.unit,
       unit_price: l.unit_price, unit_cost: l.product.cost, discount: l.discount, promo_name: l.promo_name,
     }));
-    return getSale(tx(db, () => recordSale({ customer, payment_method, lines })));
+    return getSale(tx(db, () => recordSale({ customer, payment_method, shipping, lines })));
   }
 
   function voidSale(id) {
@@ -90,5 +95,5 @@ export function createSales(db) {
     return getSale(id);
   }
 
-  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, moveStock, recordSale, createSale, voidSale };
+  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, moveStock, recordSale, createSale, voidSale, parseShipping };
 }

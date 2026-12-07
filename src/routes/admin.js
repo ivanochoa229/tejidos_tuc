@@ -85,7 +85,8 @@ export function adminRoutes(db, sales, auth, orders, r2) {
 
   function report(from, to) {
     const where = 'voided = 0 AND date(created_at) BETWEEN ? AND ?';
-    const totals = q(`SELECT COUNT(*) AS sales, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(discount),0) AS discounts
+    const totals = q(`SELECT COUNT(*) AS sales, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(discount),0) AS discounts,
+                      COALESCE(SUM(shipping),0) AS shipping
                       FROM sales WHERE ${where}`).get(from, to);
     const profit = q(`SELECT COALESCE(SUM(si.qty*si.unit_price - si.discount - si.qty*si.unit_cost),0) AS profit
                       FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}`).get(from, to).profit;

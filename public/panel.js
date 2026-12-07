@@ -97,7 +97,7 @@ async function start() {
 // ---------- VENDER ----------
 const cart = []; // { product, qty (en la unidad del producto), unit (en la que se muestra) }
 const PAYMENTS = ['efectivo', 'transferencia', 'tarjeta', 'mercado pago'];
-const sale = { payment_method: 'efectivo', customer: '' }; // se conserva al redibujar el carrito
+const sale = { payment_method: 'efectivo', customer: '', shipping: '' }; // se conserva al redibujar el carrito (envío en pesos, como se escribe)
 
 async function viewVenta() {
   const products = await get('/products');
@@ -150,12 +150,14 @@ async function drawCart() {
   catch (e) { return toast(e.message, true); }
   if (bar) {
     bar.hidden = false;
-    bar.innerHTML = `<span>${cart.length} ${cart.length === 1 ? 'producto' : 'productos'} · <b>${money(q.total)}</b></span><span class="go">Cobrar${icon('chevron')}</span>`;
+    bar.innerHTML = `<span>${cart.length} ${cart.length === 1 ? 'producto' : 'productos'} · <b>${money(q.total + toCents(sale.shipping))}</b></span><span class="go">Cobrar${icon('chevron')}</span>`;
   }
   boxes.forEach((box) => renderCart(box, q));
 }
 
 function renderCart(box, q) {
+  const shipping = toCents(sale.shipping);
+  const total = q.total + shipping;
   box.innerHTML = `${q.items.map((it, i) => `<div class="cart-row">
       <div class="info"><b>${esc(it.name)}</b>
         <span class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${esc(it.unit)}`}</span>
@@ -164,11 +166,12 @@ function renderCart(box, q) {
       <div class="ctrl"><input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
       ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}</div>
       <span class="amt">${money(it.gross - it.discount)}</span></div>`).join('')}
-    <div class="cart-sum"><span>Subtotal ${money(q.subtotal)}</span>${q.discount ? `<span class="promo">Descuentos −${money(q.discount)}</span>` : ''}</div>
-    <div class="cart-total"><span>Total</span><span class="total">${money(q.total)}</span></div>
+    <div class="cart-sum"><span>Subtotal ${money(q.subtotal)}</span>${q.discount ? `<span class="promo">Descuentos −${money(q.discount)}</span>` : ''}${shipping ? `<span>Envío +${money(shipping)}</span>` : ''}</div>
+    <div class="cart-total"><span>Total</span><span class="total">${money(total)}</span></div>
     <div class="fields"><label>Medio de pago<select class="pay">${PAYMENTS.map((p) => `<option ${p === sale.payment_method ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+    <label>Costo de envío <span class="muted">(opcional)</span><input class="ship" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" value="${esc(sale.shipping)}"></label>
     <label>Cliente <span class="muted">(opcional)</span><input class="cust" value="${esc(sale.customer)}"></label></div>
-    <div class="cart-actions"><button class="btn big ok sell">${icon('check')}Cobrar ${money(q.total)}</button>
+    <div class="cart-actions"><button class="btn big ok sell">${icon('check')}Cobrar ${money(total)}</button>
     <button class="link danger clear">${icon('trash')}Vaciar venta</button></div>`;
   box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
     const v = parseFloat(inp.value);
@@ -184,13 +187,21 @@ function renderCart(box, q) {
   box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { cart.splice(+b.dataset.rm, 1); drawCart(); }));
   $('.pay', box).onchange = (e) => (sale.payment_method = e.target.value);
   $('.cust', box).oninput = (e) => (sale.customer = e.target.value);
+  $('.ship', box).onchange = (e) => {
+    sale.shipping = toCents(e.target.value) > 0 ? e.target.value : '';
+    drawCart();
+  };
   $('.clear', box).onclick = () => { cart.length = 0; drawCart(); };
   $('.sell', box).onclick = (e) => safe(async () => {
     e.target.disabled = true;
     try {
-      const s = await api('POST', '/sales', { items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })), ...sale });
+      const s = await api('POST', '/sales', {
+        items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
+        ...sale, shipping: toCents(sale.shipping),
+      });
       cart.length = 0;
       sale.customer = '';
+      sale.shipping = '';
       if (dlg.open) dlg.close();
       toast(`Venta #${s.id} registrada: ${money(s.total)}`);
       viewVenta();
@@ -404,7 +415,8 @@ async function viewHistorial() {
       <div class="stat hl"><span class="label">Ingresos</span><b>${money(r.revenue)}</b></div>
       <div class="stat"><span class="label">Ventas</span><b>${r.sales}</b></div>
       <div class="stat"><span class="label">Ganancia estimada</span><b>${money(r.profit)}</b></div>
-      <div class="stat"><span class="label">Descontado en promos</span><b>${money(r.discounts)}</b></div></div>
+      <div class="stat"><span class="label">Descontado en promos</span><b>${money(r.discounts)}</b></div>
+      ${r.shipping ? `<div class="stat"><span class="label">Envíos cobrados</span><b>${money(r.shipping)}</b></div>` : ''}</div>
       <div class="grid two"><div>
       <div class="card table-wrap"><h3>Detalle</h3><table class="cards"><thead><tr><th>#</th><th>Fecha</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
       ${sales.map((s) => `<tr class="${s.voided ? 'voided' : ''}"><td><b>#${s.id}</b> ${s.customer ? esc(s.customer) : ''}${s.voided ? ' <span class="tag plain">anulada</span>' : ''}</td>
@@ -421,7 +433,8 @@ async function viewHistorial() {
       if (d.view) safe(async () => {
         const s = await get(`/sales/${d.view}`);
         dlg.innerHTML = `<h2>Venta #${s.id}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
-          <table class="order-items"><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}<div class="muted">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</div></td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+          <table class="order-items"><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}<div class="muted">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</div></td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}
+          ${s.shipping ? `<tr><td>Envío</td><td class="n">${money(s.shipping)}</td></tr>` : ''}</tbody></table>
           <div class="cart-total"><span>Total</span><span class="total">${money(s.total)}</span></div>`;
         $('#close', dlg).onclick = () => dlg.close(); showDlg();
       });
@@ -484,9 +497,10 @@ async function viewReservas() {
     if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; go('reservas'); });
     if (d.deliver) {
       return openForm(`Entregar reserva #${d.deliver}`, `<label>Medio de pago<select name="payment_method">
-          <option>efectivo</option><option>transferencia</option><option>tarjeta</option><option>mercado pago</option></select></label>
-        <p class="muted">Se registra como venta con los precios del momento de la reserva.</p>`,
-      async (f) => { await api('POST', `/orders/${d.deliver}/deliver`, f); toast('Entregada y registrada como venta'); go('reservas'); });
+          ${PAYMENTS.map((p) => `<option>${p}</option>`).join('')}</select></label>
+        <label>Costo de envío <span class="muted">(opcional)</span><input name="shipping" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></label>
+        <p class="muted">Se registra como venta con los precios del momento de la reserva. El envío se suma al total.</p>`,
+      async (f) => { await api('POST', `/orders/${d.deliver}/deliver`, { ...f, shipping: toCents(f.shipping) }); toast('Entregada y registrada como venta'); go('reservas'); });
     }
     if (d.cancel && confirm('¿Cancelar la reserva? El stock vuelve a estar disponible.'))
       safe(async () => { await api('POST', `/orders/${d.cancel}/cancel`, {}); toast('Reserva cancelada'); go('reservas'); });
