@@ -6,8 +6,10 @@ import { openDb } from './db.js';
 import { HttpError } from './http.js';
 import { createRouter } from './router.js';
 import { createSales } from './sales.js';
-import { createAuth, requireAdmin, SESSION_MAX_AGE } from './auth.js';
+import { createAuth, requireAdmin, requireUser, SESSION_MAX_AGE } from './auth.js';
+import { createOrders } from './orders.js';
 import { adminRoutes } from './routes/admin.js';
+import { meRoutes } from './routes/me.js';
 import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 
@@ -37,10 +39,17 @@ async function readJson(req) {
 export function createApp({ db = openDb(process.env.DB_PATH) } = {}) {
   const auth = createAuth(db);
   const sales = createSales(db);
+  const orders = createOrders(db, sales);
   const router = createRouter();
   router.mount('/api/auth', authRoutes(auth));
   router.mount('/api/public', publicRoutes(db, sales));
-  router.mount('/api/admin', adminRoutes(db, sales, auth), requireAdmin);
+  router.mount('/api/me', meRoutes(orders), requireUser);
+  router.mount('/api/admin', adminRoutes(db, sales, auth, orders), requireAdmin);
+
+  // Vence reservas vencidas al arrancar y cada 15 minutos (devuelve su stock).
+  orders.expire();
+  const timer = setInterval(() => orders.expire(), 15 * 60 * 1000);
+  timer.unref();
 
   const send = (res, status, body, type = 'application/json') => {
     res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

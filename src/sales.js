@@ -43,22 +43,33 @@ export function createSales(db) {
     return { ...sale, items: q('SELECT * FROM sale_items WHERE sale_id=?').all(id) };
   }
 
+  // Guarda una venta con precios ya calculados. Debe llamarse dentro de tx().
+  // lines: [{ product_id, name, qty, unit_price, unit_cost, discount, promo_name }]
+  function recordSale({ customer, payment_method, lines }, { deductStock = true } = {}) {
+    const subtotal = lines.reduce((s, l) => s + Math.round(l.qty * l.unit_price), 0);
+    const discount = lines.reduce((s, l) => s + l.discount, 0);
+    const { lastInsertRowid } = q(`INSERT INTO sales (customer, payment_method, subtotal, discount, total)
+                                   VALUES (?,?,?,?,?)`)
+      .run(customer ?? null, payment_method || 'efectivo', subtotal, discount, subtotal - discount);
+    const id = Number(lastInsertRowid);
+    for (const l of lines) {
+      q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit_price, unit_cost, discount, promo_name)
+         VALUES (?,?,?,?,?,?,?,?)`)
+        .run(id, l.product_id, l.name, l.qty, l.unit_price, l.unit_cost, l.discount, l.promo_name ?? null);
+      if (deductStock) q('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.product_id);
+    }
+    return id;
+  }
+
   function createSale(b) {
-    const payment_method = str(b.payment_method, 'medio de pago', { required: false }) ?? 'efectivo';
+    const payment_method = str(b.payment_method, 'medio de pago', { required: false });
+    const customer = str(b.customer, 'cliente', { required: false });
     const r = quote(b.items);
-    return tx(db, () => {
-      const { lastInsertRowid } = q(`INSERT INTO sales (customer, payment_method, subtotal, discount, total)
-                                     VALUES (?,?,?,?,?)`)
-        .run(str(b.customer, 'cliente', { required: false }), payment_method, r.subtotal, r.discount, r.total);
-      const id = Number(lastInsertRowid);
-      for (const l of r.priced) {
-        q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit_price, unit_cost, discount, promo_name)
-           VALUES (?,?,?,?,?,?,?,?)`)
-          .run(id, l.product.id, l.product.name, l.qty, l.unit_price, l.product.cost, l.discount, l.promo_name);
-        q('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.product.id);
-      }
-      return getSale(id);
-    });
+    const lines = r.priced.map((l) => ({
+      product_id: l.product.id, name: l.product.name, qty: l.qty, unit_price: l.unit_price,
+      unit_cost: l.product.cost, discount: l.discount, promo_name: l.promo_name,
+    }));
+    return getSale(tx(db, () => recordSale({ customer, payment_method, lines })));
   }
 
   function voidSale(id) {
@@ -72,5 +83,5 @@ export function createSales(db) {
     return getSale(id);
   }
 
-  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, createSale, voidSale };
+  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, recordSale, createSale, voidSale };
 }
