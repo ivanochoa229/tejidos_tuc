@@ -151,7 +151,8 @@ export function openDb(path = './data/tejidos.db') {
   const db = new DatabaseSync(path);
   // Las claves foráneas se activan después de migrar: reconstruir una tabla con ellas activas
   // dispararía los ON DELETE de las tablas que la referencian.
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
+  // Si otro proceso (p. ej. un visor de SQLite) tiene la base ocupada, espera hasta 5 s antes de fallar.
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
   const { user_version } = db.prepare('PRAGMA user_version').get();
   for (let v = user_version; v < MIGRATIONS.length; v++) {
     tx(db, () => {
