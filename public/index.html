@@ -3,24 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#a8325e">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="Hilos, lanas y mercería. Reservá online y retirá en el local.">
 <title>Tejidos TUC · Catálogo</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&display=swap">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/catalog.css">
 </head>
 <body class="catalog">
-<header class="cat-head">
-  <h1>🧵 Tejidos TUC</h1>
-  <button id="account" class="account-btn" aria-label="Mi cuenta">👤 <span id="accountName">Ingresar</span></button>
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tejidos TUC, inicio">
+      <span class="brand-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M4.6 8.2c4.3-.6 9.4 2.4 11.6 10.4"/><path d="M8.4 3.8c3.4 1.6 7.4 6.1 8.2 13.4"/><path d="M3.2 13.6c3.6-1.3 8.6.2 11.4 6.6"/></svg></span>
+      <span class="brand-name">Tejidos <em>TUC</em></span>
+    </a>
+    <button id="account" class="account-btn" aria-label="Mi cuenta">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span id="accountName">Ingresar</span>
+    </button>
+  </div>
 </header>
-<div class="filters">
-  <input type="search" id="q" placeholder="Buscar hilos, agujas, botones…" aria-label="Buscar">
-  <div class="chips" id="chips"></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Mercería · Hilos · Lanas</p>
+    <h1>Todo para tejer y coser, <em>listo para retirar.</em></h1>
+    <p>Elegí tus productos, reservalos online y pagalos cuando los retirás en el local.</p>
+  </div>
+</section>
+
+<div class="filters" id="filters">
+  <div class="wrap">
+    <div class="search-field">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.2-4.2"/></svg>
+      <input type="search" id="q" placeholder="Buscar hilos, agujas, botones…" aria-label="Buscar" enterkeyhint="search" autocomplete="off">
+    </div>
+    <div class="chips" id="chips" role="toolbar" aria-label="Categorías"></div>
+  </div>
 </div>
-<main id="grid" class="cat-grid" aria-live="polite"></main>
+
+<main class="wrap">
+  <div id="grid" class="cat-grid" aria-live="polite"></div>
+</main>
+
 <button id="cartBar" class="cart-bar" hidden></button>
 <dialog id="sheet" class="sheet"></dialog>
-<div id="toast"></div>
+<div id="toast" popover="manual" role="status"></div>
 <script type="module" src="/catalog.js"></script>
 </body>
 </html>
