@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { bad, notFound, str, num, int, date, bool, unique } from '../http.js';
-import { UNITS } from '../../public/units.js';
+import { tx } from '../db.js';
+import { UNITS, compatible, convert, convertPrice } from '../../public/units.js';
 import { allowsUnit } from '../promos.js';
 
 // Rutas del panel de gestión (solo admin). Se montan en /api/gestion.
@@ -25,6 +26,7 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     return unit;
   };
 
+  // El stock y el costo no se editan acá: se cargan con los ingresos de stock (POST /products/:id/stock).
   function productInput(b) {
     const category_id = b.category_id ? int(b.category_id, 'categoría') : null;
     if (category_id && !exists('categories', category_id)) throw bad('Categoría inexistente');
@@ -32,9 +34,7 @@ export function adminRoutes(db, sales, auth, orders, r2) {
       name: str(b.name, 'nombre'),
       category_id,
       unit: unitInput(b.unit),
-      cost: int(b.cost, 'costo', { def: 0 }),
       price: int(b.price, 'precio'),
-      stock: num(b.stock, 'stock', { def: 0, min: -1e9 }),
       min_stock: num(b.min_stock, 'stock mínimo', { def: 0 }),
       active: bool(b.active) ? 1 : 0,
     };
@@ -101,6 +101,16 @@ export function adminRoutes(db, sales, auth, orders, r2) {
 
   const today = () => new Date().toLocaleDateString('sv-SE');
 
+  // Listado paginado: { rows, total, page, pages }. ?size= lo elige el panel según la pantalla (máx. 50).
+  function paginate(query, from, where, args, order) {
+    const size = Math.min(50, Math.max(1, Math.floor(Number(query.get('size'))) || 20));
+    const total = q(`SELECT COUNT(*) AS n FROM ${from} ${where}`).get(...args).n;
+    const pages = Math.max(1, Math.ceil(total / size));
+    const page = Math.min(pages, Math.max(1, Math.floor(Number(query.get('page'))) || 1));
+    const rows = q(`SELECT * FROM ${from} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, size, (page - 1) * size);
+    return { rows, total, page, pages };
+  }
+
   return [
     ['GET', '/categories', () => q('SELECT * FROM categories ORDER BY name').all()],
     ['POST', '/categories', ({ body }) => unique(() => ({ id: insert('categories', { name: str(body.name, 'nombre') }) }))],
@@ -139,18 +149,50 @@ export function adminRoutes(db, sales, auth, orders, r2) {
       return getProduct(params.id);
     }],
     ['POST', '/products', ({ body }) => unique(() => getProduct(insert('products', productInput(body))))],
-    ['PUT', '/products/:id', ({ params, body }) =>
-      unique(() => { update('products', params.id, productInput(body)); return getProduct(params.id); })],
+    ['PUT', '/products/:id', ({ params, body }) => {
+      const input = productInput(body);
+      const old = getProduct(params.id);
+      tx(db, () => {
+        update('products', params.id, input);
+        // Al pasar de g a kg o de cm a m (o al revés) se convierten el stock y el costo.
+        if (old.unit !== input.unit && compatible(old.unit).includes(input.unit))
+          q('UPDATE products SET stock=?, cost=? WHERE id=?')
+            .run(convert(old.stock, old.unit, input.unit), Math.round(convertPrice(old.cost, old.unit, input.unit)), params.id);
+      });
+      return getProduct(params.id);
+    }],
     ['DELETE', '/products/:id', ({ params }) => {
       // Se desactiva en vez de borrar para conservar el historial de ventas.
       if (!q('UPDATE products SET active=0 WHERE id=?').run(params.id).changes) throw notFound();
       return { ok: true };
     }],
+    // Ingreso de mercadería (suma stock y fija el costo, que pasa a ser el de este ingreso)
+    // o ajuste manual (suma o resta, sin costo: roturas, recuentos…).
+    // delta y cost vienen en `unit` (por defecto, la del producto); se guardan en la del producto.
     ['POST', '/products/:id/stock', ({ params, body }) => {
+      const p = getProduct(params.id);
+      const kind = body.kind ?? 'ingreso';
+      if (!['ingreso', 'ajuste'].includes(kind)) throw bad('Tipo de movimiento inválido');
+      const unit = body.unit ?? p.unit;
+      if (!compatible(p.unit).includes(unit)) throw bad('Unidad inválida');
       const delta = num(body.delta, 'cantidad', { min: -1e9 });
-      getProduct(params.id);
-      q('UPDATE products SET stock = ROUND(stock + ?, 6) WHERE id=?').run(delta, params.id);
+      if (!delta) throw bad('La cantidad no puede ser 0');
+      const note = str(body.note, 'nota', { required: false, max: 300 });
+      let unit_cost = null;
+      if (kind === 'ingreso') {
+        if (delta < 0) throw bad('En un ingreso la cantidad debe ser positiva');
+        unit_cost = Math.round(convertPrice(int(body.cost, 'costo'), unit, p.unit));
+      }
+      tx(db, () => {
+        sales.moveStock(p.id, delta, unit, { kind, unit_cost, note });
+        if (unit_cost !== null) q('UPDATE products SET cost=? WHERE id=?').run(unit_cost, p.id);
+      });
       return getProduct(params.id);
+    }],
+    ['GET', '/products/:id/stock', ({ params, query }) => {
+      getProduct(params.id);
+      const { rows, ...rest } = paginate(query, 'stock_movements', 'WHERE product_id=?', [params.id], 'id DESC');
+      return { movements: rows, ...rest };
     }],
 
     ['GET', '/promotions', () => allPromos()],
@@ -160,9 +202,12 @@ export function adminRoutes(db, sales, auth, orders, r2) {
 
     ['POST', '/sales/quote', ({ body }) => sales.publicQuote(sales.quote(body.items))],
     ['POST', '/sales', ({ body }) => sales.createSale(body)],
-    ['GET', '/sales', ({ query }) =>
-      q('SELECT * FROM sales WHERE date(created_at) BETWEEN ? AND ? ORDER BY id DESC LIMIT 500')
-        .all(query.get('from') || '0000-01-01', query.get('to') || '9999-12-31')],
+    // Listado paginado del período: { sales, total, page, pages }.
+    ['GET', '/sales', ({ query }) => {
+      const range = [query.get('from') || '0000-01-01', query.get('to') || '9999-12-31'];
+      const { rows, ...rest } = paginate(query, 'sales', 'WHERE date(created_at) BETWEEN ? AND ?', range, 'id DESC');
+      return { sales: rows, ...rest };
+    }],
     ['GET', '/sales/:id', ({ params }) => sales.getSale(params.id)],
     ['POST', '/sales/:id/void', ({ params }) => sales.voidSale(params.id)],
 

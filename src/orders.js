@@ -24,9 +24,10 @@ export function createOrders(db, sales) {
     return o;
   }
 
-  const restock = (order) => {
+  // kind: 'reserva_cancelada' o 'reserva_vencida'.
+  const restock = (order, kind) => {
     for (const it of order.items)
-      if (it.product_id) sales.moveStock(it.product_id, it.qty, it.unit);
+      if (it.product_id) sales.moveStock(it.product_id, it.qty, it.unit, { kind, order_id: order.id });
   };
 
   function create(userId, body) {
@@ -54,7 +55,7 @@ export function createOrders(db, sales) {
       for (const l of r.priced) {
         q(`INSERT INTO order_items (order_id, product_id, name, qty, unit, unit_price, discount, promo_name)
            VALUES (?,?,?,?,?,?,?,?)`).run(id, l.product.id, l.product.name, l.qty, l.product.unit, l.unit_price, l.discount, l.promo_name);
-        sales.moveStock(l.product.id, -l.qty, l.product.unit);
+        sales.moveStock(l.product.id, -l.qty, l.product.unit, { kind: 'reserva', order_id: id });
       }
       return id;
     }));
@@ -66,7 +67,7 @@ export function createOrders(db, sales) {
     if (!ACTIVE.includes(o.status)) throw bad(`La reserva ya está ${o.status}`);
     tx(db, () => {
       q(`UPDATE orders SET status='cancelada' WHERE id=?`).run(id);
-      restock(o);
+      restock(o, 'reserva_cancelada');
     });
     return getOrder(id);
   }
@@ -116,7 +117,7 @@ export function createOrders(db, sales) {
       const o = getOrder(id);
       tx(db, () => {
         q(`UPDATE orders SET status='vencida' WHERE id=?`).run(id);
-        restock(o);
+        restock(o, 'reserva_vencida');
       });
     }
     return due.length;

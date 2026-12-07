@@ -48,6 +48,15 @@ Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly qu
 
 El panel está pensado para el celular: tiene una barra de pestañas abajo y, en *Vender*, el carrito se abre desde la barra con el total. En pantallas grandes, las pestañas van arriba y el carrito queda al costado.
 
+## Stock y costo
+
+El stock y el costo no se editan desde el producto: se cargan con el botón **Stock**.
+
+- **Ingreso de mercadería**: suma stock e indica cuánto costó por unidad (o por g, kg, cm, m). Ese pasa a ser el costo del producto, que es el que se usa para calcular la ganancia de las ventas.
+- **Ajuste**: suma o resta sin costo (roturas, recuentos), con una nota opcional.
+
+Cada cambio de stock (ingresos, ajustes, ventas, anulaciones y reservas) queda en el historial del producto, con la fecha, la cantidad, el costo si corresponde y el stock que quedó.
+
 ## Reservas
 
 1. El cliente arma el pedido en el catálogo y reserva (requiere cuenta). El stock queda apartado.

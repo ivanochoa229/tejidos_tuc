@@ -9,8 +9,12 @@ test('flujo completo: producto, promo, venta, stock y anulación', async (t) => 
   const A = '/api/gestion';
 
   const cat = (await call('POST', `${A}/categories`, { name: 'Hilos' })).body;
-  const p = (await call('POST', `${A}/products`, { name: 'Hilo rojo', category_id: cat.id, cost: 500, price: 1000, stock: 10, min_stock: 3 })).body;
+  let p = (await call('POST', `${A}/products`, { name: 'Hilo rojo', category_id: cat.id, price: 1000, min_stock: 3 })).body;
   assert.equal(p.category, 'Hilos');
+  assert.equal(p.stock, 0);
+  p = (await call('POST', `${A}/products/${p.id}/stock`, { delta: 10, cost: 500 })).body;
+  assert.equal(p.stock, 10);
+  assert.equal(p.cost, 500);
 
   await call('POST', `${A}/promotions`, { name: '3x2 hilos', kind: 'nxm', buy_qty: 3, pay_qty: 2, scope: 'category', target_id: cat.id });
 
@@ -49,8 +53,32 @@ test('validaciones', async (t) => {
   assert.equal((await call('POST', `${A}/sales`, { items: [{ product_id: 999, qty: 1 }] })).status, 404);
   assert.equal((await call('GET', '/api/nada')).status, 404);
   // Coma decimal, como la escribe el teclado del celular en español.
-  const kg = (await call('POST', `${A}/products`, { name: 'Hilo', price: 100, unit: 'kg', stock: '1,5', min_stock: '0,5' })).body;
-  assert.equal(kg.stock, 1.5);
+  const kg = (await call('POST', `${A}/products`, { name: 'Hilo', price: 100, unit: 'kg', min_stock: '0,5' })).body;
   assert.equal(kg.min_stock, 0.5);
-  assert.equal((await call('POST', `${A}/products`, { name: 'y', price: 1, stock: '1,5,2' })).status, 400);
+  assert.equal((await call('POST', `${A}/products/${kg.id}/stock`, { delta: '1,5', cost: 100 })).body.stock, 1.5);
+  assert.equal((await call('POST', `${A}/products/${kg.id}/stock`, { delta: '1,5,2', cost: 100 })).status, 400);
+});
+
+test('el listado de ventas se pagina', async (t) => {
+  const { client } = await start(t);
+  const call = client();
+  await call.login();
+  const A = '/api/gestion';
+  const p = (await call('POST', `${A}/products`, { name: 'Botón', price: 100 })).body;
+  await call('POST', `${A}/products/${p.id}/stock`, { delta: 100, cost: 50 });
+  for (let i = 0; i < 23; i++) await call('POST', `${A}/sales`, { items: [{ product_id: p.id, qty: 1 }] });
+
+  const first = (await call('GET', `${A}/sales`)).body;
+  assert.equal(first.total, 23);
+  assert.equal(first.pages, 2);
+  assert.equal(first.sales.length, 20);
+  assert.ok(first.sales[0].id > first.sales[19].id, 'las más nuevas primero');
+  const second = (await call('GET', `${A}/sales?page=2`)).body;
+  assert.equal(second.sales.length, 3);
+  assert.equal((await call('GET', `${A}/sales?page=99`)).body.page, 2, 'una página de más va a la última');
+  assert.equal((await call('GET', `${A}/sales?from=2000-01-01&to=2000-01-02`)).body.total, 0);
+  const small = (await call('GET', `${A}/sales?size=8&page=3`)).body;
+  assert.equal(small.pages, 3);
+  assert.equal(small.sales.length, 7);
+  assert.equal((await call('GET', `${A}/sales?size=1000`)).body.sales.length, 23, 'máximo 50 por página');
 });

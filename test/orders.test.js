@@ -8,7 +8,8 @@ async function setup(t) {
   const { db, client } = await start(t);
   const admin = client();
   await admin.login();
-  const p = (await admin('POST', `${A}/products`, { name: 'Lana', cost: 400, price: 1000, stock: 5 })).body;
+  let p = (await admin('POST', `${A}/products`, { name: 'Lana', price: 1000 })).body;
+  p = (await admin('POST', `${A}/products/${p.id}/stock`, { delta: 5, cost: 400 })).body;
   await admin('POST', `${A}/promotions`, { name: '10%', kind: 'percent', value: 10 });
   const cust = client();
   await cust('POST', '/api/auth/register', { email: 'ana@x.com', password: 'secreta123', name: 'Ana', phone: '3815551234' });
@@ -106,7 +107,7 @@ test('configuración de días de reserva', async (t) => {
 
 test('límite de reservas abiertas por cliente', async (t) => {
   const { admin, cust, p } = await setup(t);
-  await admin('POST', `${A}/products/${p.id}/stock`, { delta: 100 });
+  await admin('POST', `${A}/products/${p.id}/stock`, { kind: 'ajuste', delta: 100 });
   for (let i = 0; i < 5; i++) await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] });
   assert.equal((await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] })).status, 400);
 });

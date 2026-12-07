@@ -11,6 +11,21 @@ const fromCents = (c) => (c / 100).toFixed(2);
 const unitOptions = (units, selected, text = (u) => u) =>
   units.map((u) => `<option value="${u}" ${u === selected ? 'selected' : ''}>${text(u)}</option>`).join('');
 const todayStr = () => new Date().toLocaleDateString('sv-SE');
+// Filas por página de los listados: menos en el celular, donde cada fila es una tarjeta.
+const pageSize = (mobile = 8, desktop = 20) => (matchMedia('(max-width: 640px)').matches ? mobile : desktop);
+// Pagina en el navegador una lista ya cargada (p. ej. productos filtrados por la búsqueda).
+function slicePage(list, page, size) {
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  page = Math.min(pages, Math.max(1, page));
+  return { rows: list.slice((page - 1) * size, page * size), page, pages, total: list.length };
+}
+// Al cambiar de página se vuelve arriba (en el celular, si no, quedás al final de la lista nueva).
+const toTop = () => window.scrollTo(0, 0);
+// Botones Anterior/Siguiente; el clic se maneja con data-page.
+const pagerHtml = (r, noun) => r.pages > 1 ? `<div class="pager">
+  <button type="button" class="btn secondary" data-page="${r.page - 1}" ${r.page <= 1 ? 'disabled' : ''}>Anterior</button>
+  <span class="muted">Página ${r.page} de ${r.pages} · ${r.total} ${noun}</span>
+  <button type="button" class="btn secondary" data-page="${r.page + 1}" ${r.page >= r.pages ? 'disabled' : ''}>Siguiente</button></div>` : '';
 
 const toHome = () => location.replace('/');
 
@@ -106,19 +121,27 @@ async function viewVenta() {
   const products = await get('/products');
   $('#main').innerHTML = `<div class="page-head"><h2>Vender</h2></div><div class="grid two">
     <section><div class="pos-search"><div class="search-field">${icon('search')}<input type="search" id="q" placeholder="Buscar producto…" enterkeyhint="search" autocomplete="off"></div></div>
-      <div class="products-pick" id="pick"></div></section>
+      <div class="products-pick" id="pick"></div><div id="pickPager"></div></section>
     <section class="card pos-cart"><h3>Venta actual</h3><div data-cart></div></section></div>
     <button class="pos-bar" id="posBar" hidden></button>`;
   const pick = $('#pick');
+  let page = 1;
   const draw = () => {
     const t = $('#q').value.toLowerCase();
-    const list = products.filter((p) => !t || p.name.toLowerCase().includes(t));
-    pick.innerHTML = list.map((p) => `<button data-id="${p.id}"><span class="pp-name">${esc(p.name)}</span>
+    const r = slicePage(products.filter((p) => !t || p.name.toLowerCase().includes(t)), page, pageSize(10, 24));
+    page = r.page;
+    $('#pickPager').innerHTML = pagerHtml(r, 'productos');
+    pick.innerHTML = r.rows.map((p) => `<button data-id="${p.id}"><span class="pp-name">${esc(p.name)}</span>
       <span class="pp-meta"><span class="pp-price">${money(p.price)}${p.unit !== 'u' ? `<span class="pp-stock"> /${esc(p.unit)}</span>` : ''}</span>
         <span class="pp-stock ${p.stock <= p.min_stock ? 'low' : ''}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></span></button>`).join('')
       || `<div class="empty-state" style="grid-column:1/-1">${icon('search')}<p>Sin resultados</p></div>`;
   };
-  $('#q').oninput = draw; draw();
+  $('#q').oninput = () => { page = 1; draw(); }; draw();
+  $('#pickPager').onclick = (e) => {
+    const b = e.target.closest('[data-page]'); if (!b) return;
+    page = +b.dataset.page; draw();
+    pick.scrollTop = 0; toTop();
+  };
   pick.onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const product = products.find((p) => p.id === +b.dataset.id);
@@ -213,16 +236,20 @@ function renderCart(box, q) {
 }
 
 // ---------- PRODUCTOS ----------
+let productPage = 1; // se conserva al volver de editar un producto
 async function viewProductos() {
   const [products, cats] = await Promise.all([get('/products?all=1'), get('/categories')]);
   $('#main').innerHTML = `<div class="page-head"><h2>Productos</h2>
     <div class="actions"><button class="btn secondary" id="cats">${icon('layers')}Categorías</button><button class="btn" id="new">${icon('plus')}Nuevo</button></div></div>
     <div class="search-field" style="margin-bottom:1rem">${icon('search')}<input type="search" id="q" placeholder="Buscar producto…" enterkeyhint="search" autocomplete="off"></div>
     <div class="card table-wrap"><table class="cards"><thead><tr><th>Producto</th><th>Categoría</th><th class="n">Costo</th><th class="n">Precio</th><th class="n">Stock</th><th></th></tr></thead>
-    <tbody id="rows"></tbody></table></div>`;
+    <tbody id="rows"></tbody></table></div><div id="pager"></div>`;
   const draw = () => {
     const t = $('#q').value.toLowerCase();
-    $('#rows').innerHTML = products.filter((p) => !t || p.name.toLowerCase().includes(t)).map((p) => `<tr class="${p.active ? '' : 'inactive'}">
+    const r = slicePage(products.filter((p) => !t || p.name.toLowerCase().includes(t)), productPage, pageSize());
+    productPage = r.page;
+    $('#pager').innerHTML = pagerHtml(r, 'productos');
+    $('#rows').innerHTML = r.rows.map((p) => `<tr class="${p.active ? '' : 'inactive'}">
       <td><div class="prod-name">${p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<span class="thumb ph">${icon('camera')}</span>`}
         <div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag plain">inactivo</span>'}</div></div></td>
       <td data-label="Categoría">${esc(p.category ?? '—')}</td>
@@ -231,7 +258,11 @@ async function viewProductos() {
       <td class="n actions"><button class="link" data-stock="${p.id}">${icon('stock')}Stock</button><button class="link" data-photo="${p.id}">${icon('camera')}Foto</button><button class="link" data-edit="${p.id}">${icon('edit')}Editar</button></td></tr>`).join('')
       || `<tr><td colspan="6"><div class="empty-state">${icon('search')}<p>No hay productos con ese nombre.</p></div></td></tr>`;
   };
-  $('#q').oninput = draw; draw();
+  $('#q').oninput = () => { productPage = 1; draw(); }; draw();
+  $('#pager').onclick = (e) => {
+    const b = e.target.closest('[data-page]'); if (!b) return;
+    productPage = +b.dataset.page; draw(); toTop();
+  };
   $('#new').onclick = () => productForm(null, cats);
   $('#cats').onclick = () => categoriesDialog();
   $('#rows').onclick = (e) => {
@@ -245,22 +276,25 @@ async function viewProductos() {
 }
 
 function productForm(p, cats) {
-  p = p ?? { name: '', unit: 'u', cost: 0, price: 0, stock: 0, min_stock: 0, active: 1 };
+  p = p ?? { name: '', unit: 'u', price: 0, min_stock: 0, active: 1 };
   openForm(p.id ? 'Editar producto' : 'Nuevo producto', `<div class="fields">
     <label class="full">Nombre<input name="name" required value="${esc(p.name)}"></label>
     <label>Categoría<select name="category_id"><option value="">—</option>${cats.map((c) => `<option value="${c.id}" ${c.id === p.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-    <label>Costo ($)<input name="cost" inputmode="decimal" value="${fromCents(p.cost)}"></label>
     <label>Precio ($)<input name="price" inputmode="decimal" required value="${fromCents(p.price)}"></label>
     <label>Se vende por<select name="unit">${unitOptions(Object.keys(UNITS), p.unit, (u) => UNITS[u].label)}</select></label>
-    <label>Stock<input name="stock" type="text" inputmode="decimal" autocomplete="off" value="${p.stock}"></label>
     <label>Aviso stock mínimo<input name="min_stock" type="text" inputmode="decimal" autocomplete="off" value="${p.min_stock}"></label>
-    <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>`,
+    <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>
+    <p class="muted">${p.id ? 'El stock y el costo se cargan desde <b>Stock</b>.' : 'Después de guardar vas a poder cargar el stock inicial y su costo.'}</p>`,
   async (d) => {
-    const body = { ...d, cost: toCents(d.cost), price: toCents(d.price), active: d.active === '1' };
-    await (p.id ? api('PUT', `/products/${p.id}`, body) : api('POST', '/products', body));
+    const body = { ...d, price: toCents(d.price), active: d.active === '1' };
+    const saved = await (p.id ? api('PUT', `/products/${p.id}`, body) : api('POST', '/products', body));
     toast('Producto guardado'); viewProductos();
+    // Un producto nuevo arranca sin stock: se ofrece cargarlo enseguida.
+    // (Se abre al cerrarse este diálogo, después de que se vacía.)
+    if (!p.id) dlg.addEventListener('close', () => stockForm(saved), { once: true });
   });
-  // Al pasar de g a kg o de cm a m (o al revés) se convierten precio, costo y stock.
+  // Al pasar de g a kg o de cm a m (o al revés) se convierten precio y stock mínimo
+  // (el servidor convierte el stock y el costo).
   const select = $('[name=unit]', dlg);
   let unit = select.value;
   select.onchange = () => {
@@ -270,9 +304,7 @@ function productForm(p, cats) {
       if (Number.isFinite(v)) input.value = fn(v, unit, select.value);
     };
     if (compatible(unit).includes(select.value)) {
-      apply('cost', convertPrice);
       apply('price', convertPrice);
-      apply('stock', convert);
       apply('min_stock', convert);
     }
     unit = select.value;
@@ -320,13 +352,67 @@ async function photoDialog(p) {
   showDlg();
 }
 
+// Ingreso de mercadería (con su costo, que pasa a ser el costo del producto) o ajuste manual,
+// más el historial de movimientos del producto.
+const MOVE_LABEL = {
+  inicial: 'Stock inicial', ingreso: 'Ingreso', ajuste: 'Ajuste', venta: 'Venta', anulacion: 'Venta anulada',
+  reserva: 'Reserva', reserva_cancelada: 'Reserva cancelada', reserva_vencida: 'Reserva vencida',
+};
 function stockForm(p) {
-  openForm(`Ingreso de stock: ${p.name}`, `<p class="muted">Stock actual: ${qtyFmt(p.stock)} ${esc(p.unit)}. Usá un número negativo para descontar.</p>
-    <label>Cantidad a sumar<input name="delta" type="text" autocomplete="off" required autofocus></label>
-    ${compatible(p.unit).length > 1 ? `<label>En<select name="unit">${unitOptions(compatible(p.unit), p.unit, (u) => UNITS[u].label)}</select></label>` : ''}`,
+  const units = compatible(p.unit);
+  openForm(`Stock: ${p.name}`, `<p class="muted">Stock actual: <b>${qtyFmt(p.stock)} ${esc(p.unit)}</b> · Último costo: <b>${money(p.cost)}</b>${p.unit !== 'u' ? ` /${esc(p.unit)}` : ''}</p>
+    <div class="fields">
+    <label class="full">Tipo<select name="kind"><option value="ingreso">Ingreso de mercadería</option><option value="ajuste">Ajuste (rotura, recuento…)</option></select></label>
+    <label><span id="qtyLabel">Cantidad que ingresa</span><input name="delta" type="text" inputmode="decimal" autocomplete="off" required autofocus></label>
+    ${units.length > 1 ? `<label>En<select name="unit">${unitOptions(units, p.unit, (u) => UNITS[u].label)}</select></label>` : '<span></span>'}
+    <label class="full" id="costField"><span id="costLabel"></span><input name="cost" type="text" inputmode="decimal" autocomplete="off" required></label>
+    <label class="full">Nota <span class="muted">(opcional)</span><input name="note" autocomplete="off" maxlength="300"></label></div>
+    <h3 style="margin-top:1rem">Historial</h3><div id="moves"><p class="muted">Cargando…</p></div>`,
   async (d) => {
-    if (!Number.isFinite(parseNum(d.delta))) throw new Error('Cantidad inválida');
-    await api('POST', `/products/${p.id}/stock`, { delta: convert(parseNum(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
+    const delta = parseNum(d.delta);
+    if (!Number.isFinite(delta) || !delta) throw new Error('Cantidad inválida');
+    const body = { kind: d.kind, delta, unit: d.unit ?? p.unit, note: d.note };
+    if (d.kind === 'ingreso') {
+      if (!Number.isFinite(parseNum(d.cost))) throw new Error('Indicá el costo');
+      body.cost = toCents(d.cost);
+    }
+    await api('POST', `/products/${p.id}/stock`, body); toast('Stock actualizado'); viewProductos();
+  });
+  const kind = $('[name=kind]', dlg), unit = $('[name=unit]', dlg), cost = $('[name=cost]', dlg);
+  const sync = () => {
+    const ingreso = kind.value === 'ingreso';
+    $('#costField', dlg).hidden = !ingreso;
+    cost.required = ingreso;
+    $('#qtyLabel', dlg).textContent = ingreso ? 'Cantidad que ingresa' : 'Cantidad (negativa para descontar)';
+    // El teclado decimal de iPhone no tiene signo menos: en los ajustes se usa el común.
+    $('[name=delta]', dlg).inputMode = ingreso ? 'decimal' : 'text';
+    const u = unit?.value ?? p.unit;
+    $('#costLabel', dlg).textContent = u === 'u' ? 'Costo por unidad ($)' : `Costo por ${u} ($)`;
+  };
+  kind.onchange = sync;
+  if (unit) unit.onchange = sync;
+  sync();
+  drawMoves(p, 1);
+}
+
+async function drawMoves(p, page) {
+  const box = $('#moves', dlg);
+  const r = await get(`/products/${p.id}/stock?page=${page}&size=${pageSize()}`).catch((e) => { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  if (!r || !box.isConnected) return;
+  const ref = (m) => m.sale_id ? ` · venta #${m.sale_id}` : m.order_id ? ` · reserva #${m.order_id}` : '';
+  box.innerHTML = r.movements.map((m) => `<div class="kv"><span><b>${MOVE_LABEL[m.kind] ?? esc(m.kind)}</b>
+      <span class="muted">${esc(m.created_at.slice(0, 16))}${ref(m)}</span>
+      ${m.unit_cost !== null ? `<br><span class="muted">Costo ${money(m.unit_cost)}${m.unit !== 'u' ? ` /${esc(m.unit)}` : ''}</span>` : ''}
+      ${m.note ? `<br><span class="muted">${esc(m.note)}</span>` : ''}</span>
+      <span style="text-align:right"><b>${m.qty > 0 ? '+' : ''}${qtyFmt(m.qty)} ${esc(m.unit)}</b><br><span class="muted">queda ${qtyFmt(m.stock_after)}</span></span></div>`).join('')
+    || '<p class="muted">Todavía no hay movimientos.</p>';
+  box.insertAdjacentHTML('beforeend', pagerHtml(r, 'movimientos'));
+  // Dentro del diálogo, se vuelve al título "Historial".
+  box.onclick = async (e) => {
+    const b = e.target.closest('[data-page]'); if (!b) return;
+    await drawMoves(p, +b.dataset.page);
+    box.previousElementSibling?.scrollIntoView({ block: 'start' });
+  };
 }
 
 async function categoriesDialog() {
@@ -413,9 +499,22 @@ async function viewHistorial() {
   main.innerHTML = `<div class="page-head"><h2>Ventas</h2><div class="date-range">
     <input type="date" id="from" value="${todayStr()}" aria-label="Desde"><span>a</span><input type="date" id="to" value="${todayStr()}" aria-label="Hasta"></div></div>
     <div id="rep"></div>`;
+  let page = 1;
+  const range = () => `from=${$('#from').value}&to=${$('#to').value}`;
+  // Solo el detalle se pagina; el resumen es de todo el período.
+  const drawSales = async () => {
+    const list = await get(`/sales?${range()}&page=${page}&size=${pageSize()}`);
+    page = list.page;
+    $('#salesBox').innerHTML = `<table class="cards"><thead><tr><th>#</th><th>Fecha</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
+      ${list.sales.map((s) => `<tr class="${s.voided ? 'voided' : ''}"><td><b>#${s.id}</b> ${s.customer ? esc(s.customer) : ''}${s.voided ? ' <span class="tag plain">anulada</span>' : ''}</td>
+        <td data-label="Fecha">${esc(s.created_at)}</td>
+        <td data-label="Pago">${esc(s.payment_method)}</td><td class="n" data-label="Total">${money(s.total)}</td>
+        <td class="n actions"><button class="link" data-view="${s.id}">${icon('eye')}Ver</button>${s.voided ? '' : `<button class="link danger" data-void="${s.id}">${icon('ban')}Anular</button>`}</td></tr>`).join('')
+        || `<tr><td colspan="5"><div class="empty-state">${icon('receipt')}<p>Sin ventas en el período.</p></div></td></tr>`}
+      </tbody></table>${pagerHtml(list, 'ventas')}`;
+  };
   const load = () => safe(async () => {
-    const from = $('#from').value, to = $('#to').value;
-    const [r, sales] = await Promise.all([get(`/report?from=${from}&to=${to}`), get(`/sales?from=${from}&to=${to}`)]);
+    const r = await get(`/report?${range()}`);
     $('#rep').innerHTML = `<div class="stats">
       <div class="stat hl"><span class="label">Ingresos</span><b>${money(r.revenue)}</b></div>
       <div class="stat"><span class="label">Ventas</span><b>${r.sales}</b></div>
@@ -423,18 +522,14 @@ async function viewHistorial() {
       <div class="stat"><span class="label">Descontado en promos</span><b>${money(r.discounts)}</b></div>
       ${r.shipping ? `<div class="stat"><span class="label">Envíos cobrados</span><b>${money(r.shipping)}</b></div>` : ''}</div>
       <div class="grid two"><div>
-      <div class="card table-wrap"><h3>Detalle</h3><table class="cards"><thead><tr><th>#</th><th>Fecha</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
-      ${sales.map((s) => `<tr class="${s.voided ? 'voided' : ''}"><td><b>#${s.id}</b> ${s.customer ? esc(s.customer) : ''}${s.voided ? ' <span class="tag plain">anulada</span>' : ''}</td>
-        <td data-label="Fecha">${esc(s.created_at)}</td>
-        <td data-label="Pago">${esc(s.payment_method)}</td><td class="n" data-label="Total">${money(s.total)}</td>
-        <td class="n actions"><button class="link" data-view="${s.id}">${icon('eye')}Ver</button>${s.voided ? '' : `<button class="link danger" data-void="${s.id}">${icon('ban')}Anular</button>`}</td></tr>`).join('')
-        || `<tr><td colspan="5"><div class="empty-state">${icon('receipt')}<p>Sin ventas en el período.</p></div></td></tr>`}
-      </tbody></table></div></div><div>
+      <div class="card table-wrap"><h3>Detalle</h3><div id="salesBox"></div></div></div><div>
       <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="kv"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="kv"><span style="text-transform:capitalize">${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>${icon('alert')}Stock bajo</h3>${r.lowStock.map((p) => `<div class="kv"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
+    await drawSales();
     $('#rep').onclick = (e) => {
-      const d = e.target.dataset;
+      const d = e.target.closest('button')?.dataset ?? {};
+      if (d.page) { page = +d.page; return safe(async () => { await drawSales(); toTop(); }); }
       if (d.view) safe(async () => {
         const s = await get(`/sales/${d.view}`);
         dlg.innerHTML = `<h2>Venta #${s.id}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
@@ -446,7 +541,7 @@ async function viewHistorial() {
       if (d.void && confirm('¿Anular la venta? Se devuelve el stock.')) safe(async () => { await api('POST', `/sales/${d.void}/void`); toast('Venta anulada'); load(); });
     };
   });
-  $('#from').onchange = $('#to').onchange = load; load();
+  $('#from').onchange = $('#to').onchange = () => { page = 1; load(); }; load();
 }
 
 // ---------- RESERVAS ----------
@@ -533,9 +628,7 @@ async function viewReservas() {
             ${open ? `<button class="btn ok" data-deliver="${o.id}">Entregar y cobrar</button>` : ''}
           </div></div></div>`;
     }).join('') || `<div class="card empty-state">${icon('package')}<p>No hay reservas en este estado.</p></div>`}
-    ${list.pages > 1 ? `<div class="pager"><button class="btn secondary" data-page="${list.page - 1}" ${list.page === 1 ? 'disabled' : ''}>Anterior</button>
-      <span class="muted">Página ${list.page} de ${list.pages} · ${list.total} reservas</span>
-      <button class="btn secondary" data-page="${list.page + 1}" ${list.page === list.pages ? 'disabled' : ''}>Siguiente</button></div>` : ''}`;
+    ${pagerHtml(list, 'reservas')}`;
 
   $('#main').onclick = (e) => {
     const d = e.target.dataset;
@@ -545,7 +638,7 @@ async function viewReservas() {
       async (f) => { await api('PUT', '/settings', f); toast('Guardado'); viewReservas(); });
     }
     if (d.filter) { orderFilter = d.filter; orderPage = 1; return safe(viewReservas); }
-    if (d.page) { orderPage = +d.page; window.scrollTo(0, 0); return safe(viewReservas); }
+    if (d.page) { orderPage = +d.page; return safe(async () => { await viewReservas(); toTop(); }); }
     if (d.notify) return notifyOrder(orders.find((o) => o.id === +d.notify));
     if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; orderPage = 1; go('reservas'); });
     if (d.deliver) {

@@ -34,7 +34,7 @@ test('subir, reemplazar y quitar la foto de un producto', async (t) => {
   const { client } = await start(t, { r2 });
   const admin = client();
   await admin.login();
-  const p = (await admin('POST', `${A}/products`, { name: 'Lana', price: 100, stock: 1 })).body;
+  const p = (await admin('POST', `${A}/products`, { name: 'Lana', price: 100 })).body;
   const up = (body) => admin('POST', `${A}/products/${p.id}/image-upload`, body);
 
   assert.equal((await up({ content_type: 'image/png', size: 1000 })).status, 400, 'solo webp/jpeg');
