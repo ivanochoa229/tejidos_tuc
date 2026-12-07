@@ -1,8 +1,11 @@
-import { $, esc, money, qtyFmt, request, toast, safe } from '/lib.js';
+import { $, esc, money, qtyFmt, amount, request, toast, safe } from '/lib.js';
+import { UNITS, compatible, convert, convertPrice } from '/units.js';
 
 // ---------- utilidades ----------
 const toCents = (v) => Math.round(parseFloat(String(v).replace(',', '.')) * 100) || 0;
 const fromCents = (c) => (c / 100).toFixed(2);
+const unitOptions = (units, selected, text = (u) => u) =>
+  units.map((u) => `<option value="${u}" ${u === selected ? 'selected' : ''}>${text(u)}</option>`).join('');
 const todayStr = () => new Date().toLocaleDateString('sv-SE');
 
 async function api(method, path, body, base = '/api/admin') {
@@ -102,21 +105,21 @@ async function start() {
 }
 
 // ---------- VENDER ----------
-const cart = []; // { product, qty }
+const cart = []; // { product, qty (en la unidad del producto), unit (en la que se muestra) }
 const PAYMENTS = ['efectivo', 'transferencia', 'tarjeta', 'mercado pago'];
 const sale = { payment_method: 'efectivo', customer: '' }; // se conserva al redibujar el carrito
 
 async function viewVenta() {
   const products = await get('/products');
   $('#main').innerHTML = `<div class="grid two">
-    <section><input type="search" id="q" class="sticky-search" placeholder="Buscar producto o código…">
+    <section><input type="search" id="q" class="sticky-search" placeholder="Buscar producto…">
       <div class="products-pick" id="pick"></div></section>
     <section class="card pos-cart"><h2>Venta actual</h2><div data-cart></div></section></div>
     <button class="pos-bar" id="posBar" hidden></button>`;
   const pick = $('#pick');
   const draw = () => {
     const t = $('#q').value.toLowerCase();
-    const list = products.filter((p) => !t || p.name.toLowerCase().includes(t) || (p.code ?? '').toLowerCase().includes(t));
+    const list = products.filter((p) => !t || p.name.toLowerCase().includes(t));
     pick.innerHTML = list.map((p) => `<button data-id="${p.id}"><b>${esc(p.name)}</b>
       <span class="muted">${money(p.price)} · stock ${qtyFmt(p.stock)} ${esc(p.unit)}</span></button>`).join('') || '<p class="muted">Sin resultados</p>';
   };
@@ -125,7 +128,8 @@ async function viewVenta() {
     const b = e.target.closest('button'); if (!b) return;
     const product = products.find((p) => p.id === +b.dataset.id);
     const line = cart.find((l) => l.product.id === product.id);
-    line ? line.qty += 1 : cart.push({ product, qty: 1 });
+    const { start } = UNITS[product.unit];
+    line ? line.qty += start : cart.push({ product, qty: start, unit: product.unit });
     b.classList.add('added');
     setTimeout(() => b.classList.remove('added'), 300);
     drawCart();
@@ -162,8 +166,9 @@ async function drawCart() {
 function renderCart(box, q) {
   box.innerHTML = `${q.items.map((it, i) => `<div class="cart-row">
       <div class="grow">${esc(it.name)}${it.promo_name ? `<div class="promo">🏷 ${esc(it.promo_name)} −${money(it.discount)}</div>` : ''}
-        <div class="muted">${money(it.unit_price)} c/u</div></div>
-      <input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${it.qty}" data-i="${i}" aria-label="Cantidad">
+        <div class="muted">${money(it.unit_price)} ${it.unit === 'u' ? 'c/u' : `por ${it.unit}`}</div></div>
+      <input class="qty" type="number" inputmode="decimal" min="0.001" step="any" value="${convert(cart[i].qty, it.unit, cart[i].unit)}" data-i="${i}" aria-label="Cantidad">
+      ${compatible(it.unit).length > 1 ? `<select data-unit="${i}" aria-label="Unidad">${unitOptions(compatible(it.unit), cart[i].unit)}</select>` : ''}
       <b class="n">${money(it.gross - it.discount)}</b>
       <button class="link" data-rm="${i}" aria-label="Quitar">✕</button></div>`).join('')}
     <div class="muted" style="text-align:right">Subtotal ${money(q.subtotal)} · Descuentos −${money(q.discount)}</div>
@@ -174,7 +179,13 @@ function renderCart(box, q) {
     <button class="link clear">Vaciar</button>`;
   box.querySelectorAll('.qty').forEach((inp) => (inp.onchange = () => {
     const v = parseFloat(inp.value);
-    if (v > 0) cart[+inp.dataset.i].qty = v;
+    const line = cart[+inp.dataset.i];
+    if (v > 0) line.qty = convert(v, line.unit, line.product.unit);
+    drawCart();
+  }));
+  // Cambiar de unidad (g/kg, cm/m) no cambia la cantidad vendida, solo cómo se escribe.
+  box.querySelectorAll('[data-unit]').forEach((sel) => (sel.onchange = () => {
+    cart[+sel.dataset.unit].unit = sel.value;
     drawCart();
   }));
   box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { cart.splice(+b.dataset.rm, 1); drawCart(); }));
@@ -204,9 +215,9 @@ async function viewProductos() {
     <tbody id="rows"></tbody></table></div>`;
   const draw = () => {
     const t = $('#q').value.toLowerCase();
-    $('#rows').innerHTML = products.filter((p) => !t || (p.name + (p.code ?? '')).toLowerCase().includes(t)).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}">
+    $('#rows').innerHTML = products.filter((p) => !t || p.name.toLowerCase().includes(t)).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}">
       <td><div class="row" style="flex-wrap:nowrap">${p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : ''}
-        <div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">inactivo</span>'}<div class="muted">${esc(p.code ?? '')}</div></div></div></td>
+        <div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">inactivo</span>'}</div></div></td>
       <td data-label="Categoría">${esc(p.category ?? '—')}</td>
       <td class="n" data-label="Costo">${money(p.cost)}</td><td class="n" data-label="Precio">${money(p.price)}</td>
       <td class="n" data-label="Stock"><span class="tag ${p.stock <= p.min_stock ? 'warn' : 'ok'}">${qtyFmt(p.stock)} ${esc(p.unit)}</span></td>
@@ -226,14 +237,13 @@ async function viewProductos() {
 }
 
 function productForm(p, cats) {
-  p = p ?? { name: '', code: '', unit: 'u', cost: 0, price: 0, stock: 0, min_stock: 0, active: 1 };
+  p = p ?? { name: '', unit: 'u', cost: 0, price: 0, stock: 0, min_stock: 0, active: 1 };
   openForm(p.id ? 'Editar producto' : 'Nuevo producto', `<div class="fields">
     <label class="full">Nombre<input name="name" required value="${esc(p.name)}"></label>
-    <label>Código<input name="code" value="${esc(p.code)}"></label>
     <label>Categoría<select name="category_id"><option value="">—</option>${cats.map((c) => `<option value="${c.id}" ${c.id === p.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
     <label>Costo ($)<input name="cost" inputmode="decimal" value="${fromCents(p.cost)}"></label>
     <label>Precio ($)<input name="price" inputmode="decimal" required value="${fromCents(p.price)}"></label>
-    <label>Unidad<input name="unit" value="${esc(p.unit)}" placeholder="u, m, kg…"></label>
+    <label>Se vende por<select name="unit">${unitOptions(Object.keys(UNITS), p.unit, (u) => UNITS[u].label)}</select></label>
     <label>Stock<input name="stock" type="number" step="any" value="${p.stock}"></label>
     <label>Aviso stock mínimo<input name="min_stock" type="number" step="any" min="0" value="${p.min_stock}"></label>
     <label>Estado<select name="active"><option value="1">Activo</option><option value="0" ${p.active ? '' : 'selected'}>Inactivo</option></select></label></div>`,
@@ -242,6 +252,23 @@ function productForm(p, cats) {
     await (p.id ? api('PUT', `/products/${p.id}`, body) : api('POST', '/products', body));
     toast('Producto guardado'); viewProductos();
   });
+  // Al pasar de g a kg o de cm a m (o al revés) se convierten precio, costo y stock.
+  const select = $('[name=unit]', dlg);
+  let unit = select.value;
+  select.onchange = () => {
+    const apply = (name, fn) => {
+      const input = $(`[name=${name}]`, dlg);
+      const v = parseFloat(input.value.replace(',', '.'));
+      if (Number.isFinite(v)) input.value = fn(v, unit, select.value);
+    };
+    if (compatible(unit).includes(select.value)) {
+      apply('cost', convertPrice);
+      apply('price', convertPrice);
+      apply('stock', convert);
+      apply('min_stock', convert);
+    }
+    unit = select.value;
+  };
 }
 
 // ---------- fotos (se suben directo a Cloudflare R2) ----------
@@ -288,8 +315,9 @@ async function photoDialog(p) {
 
 function stockForm(p) {
   openForm(`Ingreso de stock: ${p.name}`, `<p class="muted">Stock actual: ${qtyFmt(p.stock)} ${esc(p.unit)}. Usá un número negativo para descontar.</p>
-    <label>Cantidad a sumar<input name="delta" type="number" step="any" required autofocus></label>`,
-  async (d) => { await api('POST', `/products/${p.id}/stock`, { delta: d.delta }); toast('Stock actualizado'); viewProductos(); });
+    <label>Cantidad a sumar<input name="delta" type="number" step="any" required autofocus></label>
+    ${compatible(p.unit).length > 1 ? `<label>En<select name="unit">${unitOptions(compatible(p.unit), p.unit, (u) => UNITS[u].label)}</select></label>` : ''}`,
+  async (d) => { await api('POST', `/products/${p.id}/stock`, { delta: convert(Number(d.delta), d.unit ?? p.unit, p.unit) }); toast('Stock actualizado'); viewProductos(); });
 }
 
 async function categoriesDialog() {
@@ -389,14 +417,14 @@ async function viewHistorial() {
         <td data-label="Pago">${esc(s.payment_method)}</td><td class="n" data-label="Total">${money(s.total)}</td>
         <td class="n actions"><button class="link" data-view="${s.id}">ver</button>${s.voided ? '' : `<button class="link" data-void="${s.id}">anular</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin ventas en el período.</td></tr>'}
       </tbody></table></div></div><div>
-      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="row between"><span>${esc(t.name)} <span class="muted">×${qtyFmt(t.qty)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
+      <div class="card"><h3>Más vendidos</h3>${r.top.map((t) => `<div class="row between"><span>${esc(t.name)} <span class="muted">×${amount(t.qty, t.unit)}</span></span><b>${money(t.revenue)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>Por medio de pago</h3>${r.byPayment.map((t) => `<div class="row between"><span>${esc(t.payment_method)} <span class="muted">(${t.sales})</span></span><b>${money(t.total)}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
       <div class="card"><h3>⚠ Stock bajo</h3>${r.lowStock.map((p) => `<div class="row between"><span>${esc(p.name)}</span><span class="tag warn">${qtyFmt(p.stock)} ${esc(p.unit)}</span></div>`).join('') || '<p class="muted">Todo en orden.</p>'}</div></div></div>`;
     $('#rep').onclick = (e) => {
       const d = e.target.dataset;
       if (d.view) safe(async () => {
         const s = await get(`/sales/${d.view}`);
-        dlg.innerHTML = `<h2>Venta #${s.id}</h2><table><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td><td class="n">${qtyFmt(i.qty)} × ${money(i.unit_price)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+        dlg.innerHTML = `<h2>Venta #${s.id}</h2><table><tbody>${s.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td><td class="n">${amount(i.qty, i.unit)} × ${money(i.unit_price)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
           <div class="total">${money(s.total)}</div><p><button class="btn secondary" id="close">Cerrar</button></p>`;
         $('#close', dlg).onclick = () => dlg.close(); dlg.showModal();
       });
@@ -436,7 +464,7 @@ async function viewReservas() {
         <div class="muted">${esc(o.customer_email)}${o.customer_phone ? ` · ${esc(o.customer_phone)}` : ''}</div>
         <div class="muted">Reservada ${esc(fmtDateTime(o.created_at))}${open ? ` · vence ${esc(fmtDateTime(o.expires_at))}` : ''}</div>
         <table style="margin:.5rem 0"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">🏷 ${esc(i.promo_name)}</div>` : ''}</td>
-          <td class="n">×${qtyFmt(i.qty)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
+          <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}</tbody></table>
         ${o.note ? `<p>📝 ${esc(o.note)}</p>` : ''}
         <div class="row between"><span class="total" style="font-size:1.3rem">${money(o.total)}</span>
           <div class="row">

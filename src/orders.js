@@ -1,4 +1,5 @@
 import { tx } from './db.js';
+import { convertPrice } from '../public/units.js';
 import { HttpError, bad, notFound, str, int } from './http.js';
 
 export const ACTIVE = ['pendiente', 'lista'];
@@ -25,7 +26,7 @@ export function createOrders(db, sales) {
 
   const restock = (order) => {
     for (const it of order.items)
-      if (it.product_id) q('UPDATE products SET stock = stock + ? WHERE id=?').run(it.qty, it.product_id);
+      if (it.product_id) sales.moveStock(it.product_id, it.qty, it.unit);
   };
 
   function create(userId, body) {
@@ -51,9 +52,9 @@ export function createOrders(db, sales) {
         .run(userId, expiryFromNow(), r.subtotal, r.discount, r.total, str(body.note, 'nota', { required: false, max: 500 }));
       const id = Number(lastInsertRowid);
       for (const l of r.priced) {
-        q(`INSERT INTO order_items (order_id, product_id, name, qty, unit_price, discount, promo_name)
-           VALUES (?,?,?,?,?,?,?)`).run(id, l.product.id, l.product.name, l.qty, l.unit_price, l.discount, l.promo_name);
-        q('UPDATE products SET stock = stock - ? WHERE id=?').run(l.qty, l.product.id);
+        q(`INSERT INTO order_items (order_id, product_id, name, qty, unit, unit_price, discount, promo_name)
+           VALUES (?,?,?,?,?,?,?,?)`).run(id, l.product.id, l.product.name, l.qty, l.product.unit, l.unit_price, l.discount, l.promo_name);
+        sales.moveStock(l.product.id, -l.qty, l.product.unit);
       }
       return id;
     }));
@@ -83,10 +84,10 @@ export function createOrders(db, sales) {
     const o = getOrder(id);
     if (!ACTIVE.includes(o.status)) throw bad(`La reserva está ${o.status}`);
     tx(db, () => {
-      const lines = o.items.map((it) => ({
-        ...it,
-        unit_cost: it.product_id ? q('SELECT cost FROM products WHERE id=?').get(it.product_id)?.cost ?? 0 : 0,
-      }));
+      const lines = o.items.map((it) => {
+        const p = it.product_id && q('SELECT cost, unit FROM products WHERE id=?').get(it.product_id);
+        return { ...it, unit_cost: p ? convertPrice(p.cost, p.unit, it.unit) : 0 };
+      });
       const saleId = sales.recordSale({
         customer: o.customer_name,
         payment_method: str(payment_method, 'medio de pago', { required: false }),

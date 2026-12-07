@@ -7,7 +7,11 @@ export function isPromoActive(p, today) {
   return true;
 }
 
+// "3x2" y "$ menos por unidad" cuentan cantidades: en g o cm se aplicarían cada pocos gramos o centímetros.
+export const allowsUnit = (kind, unit) => kind === 'percent' || (unit !== 'g' && unit !== 'cm');
+
 function appliesTo(p, product) {
+  if (!allowsUnit(p.kind, product.unit)) return false;
   if (p.scope === 'all') return true;
   if (p.scope === 'category') return product.category_id === p.target_id;
   return product.id === p.target_id;

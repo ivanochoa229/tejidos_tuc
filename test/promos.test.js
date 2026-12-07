@@ -11,6 +11,15 @@ test('monto fijo por unidad', () => assert.equal(price([promo({ kind: 'fixed', v
 test('monto fijo nunca supera el precio', () => assert.equal(price([promo({ kind: 'fixed', value: 5000 })], 2).discount, 2000));
 test('3x2 con 7 unidades regala 2', () => assert.equal(discountFor(promo({ kind: 'nxm', buy_qty: 3, pay_qty: 2 }), 1000, 7), 2000));
 test('3x2 sin llegar a 3 no aplica', () => assert.equal(price([promo({ kind: 'nxm', buy_qty: 3, pay_qty: 2 })], 2).discount, 0));
+test('3x2 y monto fijo no aplican a g ni cm; porcentaje sí', () => {
+  const of = (unit, p) => priceLines([{ product: { id: 1, category_id: null, price: 10, unit }, qty: 300 }], [promo(p)])[0].discount;
+  for (const unit of ['g', 'cm']) {
+    assert.equal(of(unit, { kind: 'nxm', buy_qty: 3, pay_qty: 2 }), 0);
+    assert.equal(of(unit, { kind: 'fixed', value: 5 }), 0);
+    assert.equal(of(unit, { kind: 'percent', value: 10 }), 300);
+  }
+  for (const unit of ['u', 'm', 'kg']) assert.equal(of(unit, { kind: 'nxm', buy_qty: 3, pay_qty: 2 }), 1000);
+});
 test('cantidad mínima', () => {
   const p = promo({ kind: 'percent', value: 20, min_qty: 5 });
   assert.equal(price([p], 4).discount, 0);

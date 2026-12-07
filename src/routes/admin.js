@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { bad, notFound, str, num, int, date, bool, unique } from '../http.js';
+import { UNITS } from '../../public/units.js';
+import { allowsUnit } from '../promos.js';
 
 // Rutas del panel de gestión (solo admin). Se montan en /api/admin.
 const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
@@ -17,14 +19,19 @@ export function adminRoutes(db, sales, auth, orders, r2) {
   const removeImage = (key) => key && r2?.remove(key).catch((e) => console.error('No se pudo borrar la foto', key, e.message));
   const exists = (table, id) => !!q(`SELECT 1 FROM ${table} WHERE id=?`).get(id);
 
+  const unitInput = (v) => {
+    const unit = str(v, 'unidad', { required: false }) ?? 'u';
+    if (!Object.hasOwn(UNITS, unit)) throw bad('Unidad inválida');
+    return unit;
+  };
+
   function productInput(b) {
     const category_id = b.category_id ? int(b.category_id, 'categoría') : null;
     if (category_id && !exists('categories', category_id)) throw bad('Categoría inexistente');
     return {
       name: str(b.name, 'nombre'),
-      code: str(b.code, 'código', { required: false }),
       category_id,
-      unit: str(b.unit, 'unidad', { required: false }) ?? 'u',
+      unit: unitInput(b.unit),
       cost: int(b.cost, 'costo', { def: 0 }),
       price: int(b.price, 'precio'),
       stock: num(b.stock, 'stock', { def: 0, min: -1e9 }),
@@ -40,7 +47,11 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     if (!['all', 'category', 'product'].includes(scope)) throw bad('Alcance inválido');
     const target_id = scope === 'all' ? null : int(b.target_id, 'destino');
     if (scope === 'category' && !exists('categories', target_id)) throw bad('Categoría inexistente');
-    if (scope === 'product' && !exists('products', target_id)) throw bad('Producto inexistente');
+    if (scope === 'product') {
+      const product = q('SELECT unit FROM products WHERE id=?').get(target_id);
+      if (!product) throw bad('Producto inexistente');
+      if (!allowsUnit(kind, product.unit)) throw bad('En productos por g o cm solo se puede usar descuento por porcentaje');
+    }
     const out = {
       name: str(b.name, 'nombre'), kind, scope, target_id,
       value: 0, buy_qty: 0, pay_qty: 0,
@@ -78,9 +89,9 @@ export function adminRoutes(db, sales, auth, orders, r2) {
                       FROM sales WHERE ${where}`).get(from, to);
     const profit = q(`SELECT COALESCE(SUM(si.qty*si.unit_price - si.discount - si.qty*si.unit_cost),0) AS profit
                       FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}`).get(from, to).profit;
-    const top = q(`SELECT si.name, SUM(si.qty) AS qty, SUM(si.qty*si.unit_price - si.discount) AS revenue
+    const top = q(`SELECT si.name, si.unit, SUM(si.qty) AS qty, SUM(si.qty*si.unit_price - si.discount) AS revenue
                    FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.${where}
-                   GROUP BY si.name ORDER BY revenue DESC LIMIT 10`).all(from, to);
+                   GROUP BY si.name, si.unit ORDER BY revenue DESC LIMIT 10`).all(from, to);
     const byPayment = q(`SELECT payment_method, COUNT(*) AS sales, SUM(total) AS total FROM sales
                          WHERE ${where} GROUP BY payment_method ORDER BY total DESC`).all(from, to);
     const lowStock = q(`${productSql} WHERE p.active=1 AND p.stock <= p.min_stock ORDER BY p.stock`).all();
@@ -137,7 +148,7 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     ['POST', '/products/:id/stock', ({ params, body }) => {
       const delta = num(body.delta, 'cantidad', { min: -1e9 });
       getProduct(params.id);
-      q('UPDATE products SET stock = stock + ? WHERE id=?').run(delta, params.id);
+      q('UPDATE products SET stock = ROUND(stock + ?, 6) WHERE id=?').run(delta, params.id);
       return getProduct(params.id);
     }],
 

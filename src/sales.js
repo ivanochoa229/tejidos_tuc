@@ -1,6 +1,7 @@
 import { tx } from './db.js';
 import { bad, notFound, num, int, str } from './http.js';
 import { priceLines } from './promos.js';
+import { convert } from '../public/units.js';
 
 // Lógica de ventas compartida por el panel (punto de venta) y, más adelante, las reservas.
 export function createSales(db) {
@@ -14,6 +15,12 @@ export function createSales(db) {
     return p;
   };
   const allPromos = () => q('SELECT * FROM promotions ORDER BY active DESC, id DESC').all();
+
+  // Suma (o resta) stock de una cantidad expresada en `unit`, convertida a la unidad actual del producto.
+  function moveStock(productId, qty, unit) {
+    const p = q('SELECT unit FROM products WHERE id=?').get(productId);
+    if (p) q('UPDATE products SET stock = ROUND(stock + ?, 6) WHERE id=?').run(convert(qty, unit, p.unit), productId);
+  }
 
   // Calcula precios y promociones de una lista de { product_id, qty }.
   function quote(items) {
@@ -33,7 +40,7 @@ export function createSales(db) {
     subtotal: r.subtotal, discount: r.discount, total: r.total,
     items: r.priced.map((l) => ({
       product_id: l.product.id, name: l.product.name, qty: l.qty,
-      unit_price: l.unit_price, gross: l.gross, discount: l.discount, promo_name: l.promo_name,
+      unit: l.product.unit, unit_price: l.unit_price, gross: l.gross, discount: l.discount, promo_name: l.promo_name,
     })),
   });
 
@@ -44,7 +51,7 @@ export function createSales(db) {
   }
 
   // Guarda una venta con precios ya calculados. Debe llamarse dentro de tx().
-  // lines: [{ product_id, name, qty, unit_price, unit_cost, discount, promo_name }]
+  // lines: [{ product_id, name, qty, unit, unit_price, unit_cost, discount, promo_name }]
   function recordSale({ customer, payment_method, lines }, { deductStock = true } = {}) {
     const subtotal = lines.reduce((s, l) => s + Math.round(l.qty * l.unit_price), 0);
     const discount = lines.reduce((s, l) => s + l.discount, 0);
@@ -53,10 +60,10 @@ export function createSales(db) {
       .run(customer ?? null, payment_method || 'efectivo', subtotal, discount, subtotal - discount);
     const id = Number(lastInsertRowid);
     for (const l of lines) {
-      q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit_price, unit_cost, discount, promo_name)
-         VALUES (?,?,?,?,?,?,?,?)`)
-        .run(id, l.product_id, l.name, l.qty, l.unit_price, l.unit_cost, l.discount, l.promo_name ?? null);
-      if (deductStock) q('UPDATE products SET stock = stock - ? WHERE id = ?').run(l.qty, l.product_id);
+      q(`INSERT INTO sale_items (sale_id, product_id, name, qty, unit, unit_price, unit_cost, discount, promo_name)
+         VALUES (?,?,?,?,?,?,?,?,?)`)
+        .run(id, l.product_id, l.name, l.qty, l.unit, l.unit_price, l.unit_cost, l.discount, l.promo_name ?? null);
+      if (deductStock) moveStock(l.product_id, -l.qty, l.unit);
     }
     return id;
   }
@@ -66,8 +73,8 @@ export function createSales(db) {
     const customer = str(b.customer, 'cliente', { required: false });
     const r = quote(b.items);
     const lines = r.priced.map((l) => ({
-      product_id: l.product.id, name: l.product.name, qty: l.qty, unit_price: l.unit_price,
-      unit_cost: l.product.cost, discount: l.discount, promo_name: l.promo_name,
+      product_id: l.product.id, name: l.product.name, qty: l.qty, unit: l.product.unit,
+      unit_price: l.unit_price, unit_cost: l.product.cost, discount: l.discount, promo_name: l.promo_name,
     }));
     return getSale(tx(db, () => recordSale({ customer, payment_method, lines })));
   }
@@ -78,10 +85,10 @@ export function createSales(db) {
     tx(db, () => {
       q('UPDATE sales SET voided=1 WHERE id=?').run(id);
       for (const it of sale.items)
-        if (it.product_id) q('UPDATE products SET stock = stock + ? WHERE id=?').run(it.qty, it.product_id);
+        if (it.product_id) moveStock(it.product_id, it.qty, it.unit);
     });
     return getSale(id);
   }
 
-  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, recordSale, createSale, voidSale };
+  return { productSql, getProduct, allPromos, quote, publicQuote, getSale, moveStock, recordSale, createSale, voidSale };
 }
