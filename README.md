@@ -10,7 +10,18 @@ npm run dev      # reinicia al guardar cambios
 npm test
 ```
 
-Variables de entorno opcionales: `PORT`, `DB_PATH` (default `./data/tejidos.db`), `NODE_ENV=production` (cookies `Secure`, requiere HTTPS).
+Las variables de entorno están en `.env.example`. Para cargarlas: `node --env-file=.env src/server.js`.
+
+## Fotos (Cloudflare R2)
+
+Las fotos no se guardan en el servidor. El celular achica la foto (máximo 1200 px, WebP) y la sube **directo** al bucket de R2 con una URL firmada que genera el servidor. Sin las variables `R2_*` la app funciona igual, pero sin fotos.
+
+1. En Cloudflare, crear un bucket de R2 y habilitar el acceso público: dominio propio o `r2.dev`. Esa URL va en `R2_PUBLIC_URL`.
+2. Crear un token de API de R2 con permiso **Object Read & Write** sobre ese bucket. Eso da `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY`. `R2_ACCOUNT_ID` figura en el panel de R2.
+3. En *Settings → CORS policy* del bucket, permitir las subidas desde el dominio de la app:
+   ```json
+   [{ "AllowedOrigins": ["https://tu-dominio.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   ```
 
 ## Usuarios
 
@@ -35,9 +46,11 @@ Las contraseñas se guardan con scrypt. Las sesiones usan una cookie HttpOnly qu
 
 - `src/server.js`: servidor HTTP, cookies y archivos estáticos
 - `src/router.js`: router mínimo con permisos por prefijo
-- `src/routes/`: rutas de la API (`auth`, `admin`, `public`)
+- `src/routes/`: rutas de la API (`auth`, `admin`, `public`, `me`)
 - `src/auth.js`: usuarios, contraseñas y sesiones
 - `src/sales.js`: cálculo y registro de ventas
+- `src/orders.js`: reservas
+- `src/r2.js`: URLs firmadas (AWS SigV4) para Cloudflare R2
 - `src/db.js`: esquema SQLite con migraciones (`PRAGMA user_version`)
 - `src/promos.js`: cálculo de promociones (porcentaje, monto fijo, NxM)
 - `public/`: catálogo público para clientes (en `/`, pensado para celular)

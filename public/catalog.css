@@ -33,6 +33,7 @@ dialog.sheet { margin: auto auto 0; width: 100%; max-width: 600px; max-height: 8
 @media (min-width: 640px) { dialog.sheet { margin: auto; border-radius: 18px; } }
 .sheet h2 { margin: 0 0 .3rem; }
 .sheet .close { float: right; background: none; border: 0; font-size: 1.5rem; line-height: 1; color: var(--muted); padding: .2rem .4rem; }
+.sheet-img { display: block; width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; margin-bottom: .8rem; background: #f3ede6; }
 .promo-list { list-style: none; padding: 0; margin: .6rem 0; }
 .promo-list li { color: var(--ok); font-weight: 600; margin-bottom: .2rem; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
