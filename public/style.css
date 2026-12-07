@@ -483,3 +483,7 @@ tr.voided td { opacity: .5; text-decoration: line-through; }
 .menu .danger { color: var(--warn); }
 .menu .danger .ico { background: var(--warn-soft); color: var(--warn); }
 @media (hover: hover) { .menu button:hover, .menu a:hover { border-color: var(--line-2); background: #fdfcfa; } }
+
+/* Paginación de listados */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
+.pager .muted { text-align: center; font-size: .9rem; }

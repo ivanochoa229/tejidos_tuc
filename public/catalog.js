@@ -203,8 +203,8 @@ async function drawMyOrders(box) {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
     return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b><span class="tag ${cls}">${label}</span></div>
-      <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}</p>
-      <div class="foot"><b>${money(o.total)}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
+      <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
+      <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
       ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
   }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {

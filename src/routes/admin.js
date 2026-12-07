@@ -168,9 +168,10 @@ export function adminRoutes(db, sales, auth, orders, r2) {
 
     ['GET', '/report', ({ query }) => report(query.get('from') || today(), query.get('to') || today())],
 
-    ['GET', '/orders', ({ query }) => orders.list({ status: query.get('status') || undefined })],
+    ['GET', '/orders', ({ query }) => orders.page({ status: query.get('status') || undefined, page: query.get('page') })],
     ['GET', '/orders/counts', () => orders.counts()],
     ['POST', '/orders/:id/ready', ({ params }) => orders.markReady(params.id)],
+    ['PUT', '/orders/:id/shipping', ({ params, body }) => orders.setShipping(params.id, body.shipping)],
     ['POST', '/orders/:id/deliver', ({ params, body }) => orders.deliver(params.id, body)],
     ['POST', '/orders/:id/cancel', ({ params }) => orders.cancel(params.id)],
     ['GET', '/settings', () => ({ reserva_dias: orders.reservaDias() })],

@@ -62,7 +62,7 @@ test('admin: lista → entrega crea la venta con el precio reservado, sin doble 
   const promo = (await admin('GET', `${A}/promotions`)).body[0];
   await admin('DELETE', `${A}/promotions/${promo.id}`);
 
-  const pend = (await admin('GET', `${A}/orders?status=pendiente`)).body;
+  const pend = (await admin('GET', `${A}/orders?status=pendiente`)).body.orders;
   assert.equal(pend.length, 1);
   assert.equal(pend[0].customer_phone, '3815551234');
   assert.deepEqual((await admin('GET', `${A}/orders/counts`)).body, { pendiente: 1 });
@@ -125,9 +125,39 @@ test('el costo de envío se suma al total de la venta, no a la ganancia', async 
   const sale = (await admin('GET', `${A}/sales/${done.sale_id}`)).body;
   assert.equal(sale.shipping, 700);
   assert.equal(sale.total, 1800 + 700);
+  assert.equal(done.shipping, 700, 'la reserva guarda el envío cobrado');
 
   const rep = (await admin('GET', `${A}/report`)).body;
   assert.equal(rep.shipping, 1200);
   assert.equal(rep.revenue, 900 + 1800 + 1200);
   assert.equal(rep.profit, 2700 - 3 * 400);
+});
+
+test('el envío anotado en la reserva se usa al entregarla si no se indica otro', async (t) => {
+  const { admin, cust, p } = await setup(t);
+  const { body: o } = await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] });
+  assert.equal((await admin('PUT', `${A}/orders/${o.id}/shipping`, { shipping: -5 })).status, 400);
+  assert.equal((await admin('PUT', `${A}/orders/${o.id}/shipping`, { shipping: 600 })).body.shipping, 600);
+  const done = (await admin('POST', `${A}/orders/${o.id}/deliver`, {})).body;
+  const sale = (await admin('GET', `${A}/sales/${done.sale_id}`)).body;
+  assert.equal(sale.shipping, 600);
+  assert.equal(sale.total, 900 + 600);
+  const mine = (await cust('GET', '/api/me/orders')).body.find((x) => x.id === o.id);
+  assert.equal(mine.shipping, 600, 'el cliente ve el envío');
+  assert.equal((await admin('PUT', `${A}/orders/${o.id}/shipping`, { shipping: 100 })).status, 400, 'ya entregada');
+});
+
+test('el listado de reservas del panel se pagina de a 5', async (t) => {
+  const { db, admin, cust, p } = await setup(t);
+  const { body: o } = await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }] });
+  // Copias de la misma reserva para no chocar con el máximo de reservas abiertas por cliente.
+  for (let i = 0; i < 11; i++) db.prepare('INSERT INTO orders (user_id, expires_at, subtotal, discount, total) SELECT user_id, expires_at, subtotal, discount, total FROM orders WHERE id=?').run(o.id);
+  const p1 = (await admin('GET', `${A}/orders?status=pendiente`)).body;
+  assert.equal(p1.total, 12);
+  assert.equal(p1.pages, 3);
+  assert.equal(p1.orders.length, 5);
+  const p2 = (await admin('GET', `${A}/orders?status=pendiente&page=3`)).body;
+  assert.equal(p2.orders.length, 2);
+  assert.equal(p2.orders.at(-1).id, o.id, 'las más viejas al final');
+  assert.equal((await admin('GET', `${A}/orders?status=pendiente&page=99`)).body.page, 3, 'una página de más va a la última');
 });
