@@ -684,8 +684,20 @@ async function viewReservas() {
         <p class="muted">Se registra como venta con los precios del momento de la reserva. El envío se suma al total.</p>`,
       async (f) => { await api('POST', `/orders/${d.deliver}/deliver`, { ...f, shipping: toCents(f.shipping) }); toast('Entregada y registrada como venta'); go('reservas'); });
     }
-    if (d.cancel && confirm('¿Cancelar la reserva? El stock vuelve a estar disponible.'))
-      safe(async () => { await api('POST', `/orders/${d.cancel}/cancel`, {}); toast('Reserva cancelada'); go('reservas'); });
+    if (d.cancel) {
+      const o = orders.find((x) => x.id === +d.cancel);
+      return safe(async () => {
+        const yes = await confirmDlg({
+          title: `¿Cancelar la reserva #${o.id}?`, ok: 'Sí, cancelar', danger: true,
+          body: `<p><b>${esc(o.customer_name)}</b> · ${money(o.total + o.shipping)}</p>
+            <p class="muted">Los productos vuelven a quedar disponibles en el stock. No se puede deshacer.</p>`,
+        });
+        if (!yes) return;
+        await api('POST', `/orders/${o.id}/cancel`, {});
+        toast('Reserva cancelada');
+        go('reservas');
+      });
+    }
   };
 }
 

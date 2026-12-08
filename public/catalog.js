@@ -32,6 +32,24 @@ function openSheet(html) {
 }
 sheet.addEventListener('click', (e) => e.target === sheet && sheet.close()); // tocar fuera cierra
 
+// Confirmación con la estética de la página (en vez del confirm() del navegador). Es un diálogo
+// aparte, para poder abrirse encima de la hoja sin perder lo que muestra. Devuelve true o false.
+const confirmEl = document.body.appendChild(document.createElement('dialog'));
+confirmEl.addEventListener('click', (e) => e.target === confirmEl && confirmEl.close());
+function confirmDlg({ title, body = '', ok = 'Confirmar', danger = false }) {
+  return new Promise((resolve) => {
+    let result = false;
+    confirmEl.innerHTML = `<button class="icon-btn dlg-close" aria-label="Cerrar">${icon('x')}</button><h2>${esc(title)}</h2>${body}
+      <div class="form-actions"><button type="button" class="btn secondary" data-no>Volver</button>
+        <button type="button" class="btn ${danger ? 'danger' : ''}" data-yes>${ok}</button></div>`;
+    $('.dlg-close', confirmEl).onclick = $('[data-no]', confirmEl).onclick = () => confirmEl.close();
+    $('[data-yes]', confirmEl).onclick = () => { result = true; confirmEl.close(); };
+    confirmEl.addEventListener('close', () => resolve(result), { once: true });
+    confirmEl.showModal();
+    document.activeElement?.blur();
+  });
+}
+
 // Campo de texto (no type="number"): con el teclado en español el celular pone coma ("1,5")
 // y muchos navegadores leen ese valor como vacío en un campo numérico.
 const parseQty = (v) => Math.max(0, parseFloat(String(v).trim().replace(',', '.')) || 0);
@@ -275,9 +293,15 @@ async function drawMyOrders(box) {
   }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
   box.querySelectorAll('[data-address]').forEach((b) => (b.onclick = () => editOrderAddress(orders.find((o) => o.id === +b.dataset.address))));
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {
-    if (!confirm('¿Cancelar esta reserva?')) return;
+    const o = orders.find((x) => x.id === +b.dataset.cancel);
     safe(async () => {
-      await request('POST', `/api/me/orders/${b.dataset.cancel}/cancel`, {});
+      const yes = await confirmDlg({
+        title: `¿Cancelar la reserva #${o.id}?`, ok: 'Sí, cancelar', danger: true,
+        body: `<p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}</p>
+          <p class="muted">Los productos vuelven a quedar disponibles y, si querés, podés hacer una reserva nueva.</p>`,
+      });
+      if (!yes) return;
+      await request('POST', `/api/me/orders/${o.id}/cancel`, {});
       toast('Reserva cancelada');
       state.products = await request('GET', '/api/public/products');
       drawGrid();
