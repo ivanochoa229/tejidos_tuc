@@ -178,6 +178,20 @@ const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN address TEXT;
   ALTER TABLE orders ADD COLUMN delivery TEXT NOT NULL DEFAULT 'retiro' CHECK (delivery IN ('retiro','envio'));
   ALTER TABLE orders ADD COLUMN address TEXT;`,
+
+  // Cadetes propios. Se dan de baja (active=0) en vez de borrarse: las reservas ya hechas siguen
+  // mostrando quién las llevó. Una reserva con envío la lleva un cadete propio (courier_id) o una
+  // cadetería externa (courier_external), que se coordina fuera de la app.
+  `CREATE TABLE couriers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    note TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  ALTER TABLE orders ADD COLUMN courier_id INTEGER REFERENCES couriers(id);
+  ALTER TABLE orders ADD COLUMN courier_external INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

@@ -3,6 +3,7 @@ import { tx } from '../db.js';
 import { UNITS, compatible, convert, convertPrice } from '../../public/units.js';
 import { allowsUnit } from '../promos.js';
 import { createImages } from '../images.js';
+import { createCouriers } from '../couriers.js';
 
 // Rutas del panel de gestión (solo admin). Se montan en /api/gestion.
 
@@ -10,6 +11,7 @@ export function adminRoutes(db, sales, auth, orders, r2) {
   const q = (sql) => db.prepare(sql);
   const { productSql, allPromos } = sales;
   const images = createImages(r2);
+  const couriers = createCouriers(db);
   const withImage = (p) => ({ ...p, image_url: images.url(p.image_key) });
   const getProduct = (id) => withImage(sales.getProduct(id));
   const exists = (table, id) => !!q(`SELECT 1 FROM ${table} WHERE id=?`).get(id);
@@ -210,11 +212,18 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     ['GET', '/orders', ({ query }) => orders.page({ status: query.get('status') || undefined, page: query.get('page') })],
     ['GET', '/orders/counts', () => orders.counts()],
     ['POST', '/orders/:id/ready', ({ params }) => orders.markReady(params.id)],
+    ['PUT', '/orders/:id/courier', ({ params, body }) => orders.setCourier(params.id, body.courier_id)],
     ['PUT', '/orders/:id/shipping', ({ params, body }) => orders.setShipping(params.id, body.shipping)],
     ['POST', '/orders/:id/deliver', ({ params, body }) => orders.deliver(params.id, body)],
     ['POST', '/orders/:id/cancel', ({ params }) => orders.cancel(params.id)],
     ['GET', '/settings', () => ({ reserva_dias: orders.reservaDias() })],
     ['PUT', '/settings', ({ body }) => orders.setReservaDias(body.reserva_dias)],
+
+    // Cadetes propios. La baja deja sin cadete a las reservas abiertas que tenía.
+    ['GET', '/couriers', () => couriers.list()],
+    ['POST', '/couriers', ({ body }) => couriers.create(body)],
+    ['PUT', '/couriers/:id', ({ params, body }) => couriers.update(params.id, body)],
+    ['DELETE', '/couriers/:id', ({ params }) => couriers.remove(params.id)],
 
     ['GET', '/customers', () =>
       q(`SELECT id, email, name, phone, address, created_at FROM users WHERE role='customer' ORDER BY name`).all()],

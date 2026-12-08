@@ -74,10 +74,10 @@ function confirmDlg({ title, body = '', ok = 'Confirmar', danger = false }) {
 // ---------- navegación ----------
 const views = {
   venta: viewVenta, reservas: viewReservas, productos: viewProductos, historial: viewHistorial,
-  mas: viewMas, promos: viewPromos, clientes: viewClientes,
+  mas: viewMas, promos: viewPromos, clientes: viewClientes, cadetes: viewCadetes,
 };
 // Secciones que viven dentro de "Más" en la barra de pestañas.
-const TAB_OF = { promos: 'mas', clientes: 'mas' };
+const TAB_OF = { promos: 'mas', clientes: 'mas', cadetes: 'mas' };
 let current = 'venta';
 function go(v) {
   current = v;
@@ -111,6 +111,7 @@ function viewMas() {
   $('#main').innerHTML = `<div class="page-head"><h2>Más</h2></div><div class="menu">
     <button data-go="promos"><span class="ico">${icon('tag')}</span>Promociones${chev}</button>
     <button data-go="clientes"><span class="ico">${icon('users')}</span>Clientes${chev}</button>
+    <button data-go="cadetes"><span class="ico">${icon('truck')}</span>Cadetes${chev}</button>
     <a href="/?catalogo" target="_blank" rel="noopener"><span class="ico">${icon('bag')}</span>Ver catálogo${icon('external', 'chev')}</a>
     <a href="/?catalogo#perfil"><span class="ico">${icon('user')}</span>Mi perfil${chev}</a>
     <button id="logout" class="danger"><span class="ico">${icon('logout')}</span>Cerrar sesión</button></div>`;
@@ -609,6 +610,38 @@ function readyMessage(o, shipping) {
     + `\n\nTotal: ${money(o.total + shipping)}.`;
 }
 
+// Aviso al cadete: el paquete está listo para retirar en el local, y adónde llevarlo.
+function courierMessage(o) {
+  return `¡Hola ${o.courier_name.split(' ')[0]}! Ya está listo para retirar en Tejidos TUC el paquete de la reserva #${o.id}.\n\n`
+    + `Entregar a: ${o.customer_name}${o.customer_phone ? ` (${o.customer_phone})` : ''}\n`
+    + `Dirección: ${addressText(o.address)}\n`
+    + `Mapa: ${mapsLink(o.address)}`
+    + (o.note ? `\nNota del cliente: ${o.note}` : '')
+    + `\n\nTotal del pedido: ${money(o.total + o.shipping)}.`;
+}
+
+function notifyCourier(o) {
+  const text = courierMessage(o);
+  dlg.innerHTML = `<h2>Avisar a ${esc(o.courier_name)}</h2><button class="icon-btn dlg-close" id="close" aria-label="Cerrar">${icon('x')}</button>
+    <p class="muted">Mensaje:</p><p class="order-note" style="white-space:pre-line;overflow-wrap:anywhere">${esc(text)}</p>
+    <div class="form-actions"><a class="btn whatsapp" id="send" target="_blank" rel="noopener" href="${esc(waLink(o.courier_phone, text))}">${icon('chat')}Enviar por WhatsApp</a></div>`;
+  $('#close', dlg).onclick = $('#send', dlg).onclick = () => dlg.close();
+  showDlg();
+}
+
+// Quién lleva una reserva con envío: un cadete propio, una cadetería externa o nadie todavía.
+async function courierForm(o) {
+  const list = await get('/couriers');
+  const value = o.courier_external ? 'externa' : (o.courier_id ?? '');
+  const opt = (v, text) => `<option value="${v}" ${String(v) === String(value) ? 'selected' : ''}>${esc(text)}</option>`;
+  openForm(`Cadete para la reserva #${o.id}`, `<label>Lo lleva<select name="courier_id">
+      ${opt('', 'Sin asignar')}${list.map((c) => opt(c.id, c.name)).join('')}${opt('externa', 'Cadetería externa')}</select></label>
+    <p class="muted">${list.length ? '' : 'Todavía no cargaste cadetes propios: se agregan en <b>Más → Cadetes</b>. '}Con una cadetería externa el envío se coordina por fuera de la app.</p>`,
+  async (f) => { await api('PUT', `/orders/${o.id}/courier`, { courier_id: f.courier_id || null }); toast('Cadete guardado'); viewReservas(); });
+}
+
+const courierLabel = (o) => o.courier_name ? `Cadete: ${esc(o.courier_name)}` : o.courier_external ? 'Cadetería externa' : 'Sin cadete asignado';
+
 // Avisar por WhatsApp: permite anotar el envío (opcional) antes de abrir el chat.
 // Es un enlace y no un window.open para que el navegador no lo bloquee como popup.
 // El envío se guarda mientras se escribe (y con keepalive al tocar Enviar): en el celular,
@@ -662,6 +695,8 @@ async function viewReservas() {
         ${o.delivery === 'envio'
           ? `<a class="order-addr" href="${esc(mapsLink(o.address))}" target="_blank" rel="noopener">${icon('truck')}<span><b>Envío a domicilio</b><br>${esc(addressText(o.address))}</span>${icon('pin')}</a>`
           : `<div class="order-meta"><span>${icon('bag')}Retira en el local</span></div>`}
+        ${o.delivery === 'envio' && (open || o.courier_id || o.courier_external) ? `<div class="order-meta order-courier"><span>${icon('user')}${courierLabel(o)}</span>
+          ${open ? `<button class="link" data-courier="${o.id}">${o.courier_id || o.courier_external ? 'Cambiar' : 'Asignar'}</button>` : ''}</div>` : ''}
         <table class="order-items"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}</td>
           <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}
           ${o.shipping ? `<tr><td>Envío</td><td></td><td class="n">${money(o.shipping)}</td></tr>` : ''}</tbody></table>
@@ -671,6 +706,7 @@ async function viewReservas() {
             ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar</button>` : ''}
             ${o.status === 'pendiente' ? `<button class="btn secondary" data-ready="${o.id}">${icon('check')}Marcar lista</button>` : ''}
             ${wa ? `<button class="btn whatsapp" data-notify="${o.id}">${icon('chat')}Avisar</button>` : ''}
+            ${o.status === 'lista' && o.courier_id && waLink(o.courier_phone, '') ? `<button class="btn whatsapp" data-courier-notify="${o.id}">${icon('truck')}Avisar al cadete</button>` : ''}
             ${open ? `<button class="btn ok" data-deliver="${o.id}">Entregar y cobrar</button>` : ''}
           </div></div></div>`;
     }).join('') || `<div class="card empty-state">${icon('package')}<p>No hay reservas en este estado.</p></div>`}
@@ -686,6 +722,8 @@ async function viewReservas() {
     if (d.filter) { orderFilter = d.filter; orderPage = 1; return safe(viewReservas); }
     if (d.page) { orderPage = +d.page; return safe(async () => { await viewReservas(); toTop(); }); }
     if (d.notify) return notifyOrder(orders.find((o) => o.id === +d.notify));
+    if (d.courierNotify) return notifyCourier(orders.find((o) => o.id === +d.courierNotify));
+    if (d.courier) return safe(() => courierForm(orders.find((o) => o.id === +d.courier)));
     if (d.ready) return safe(async () => { await api('POST', `/orders/${d.ready}/ready`, {}); toast('Reserva lista'); orderFilter = 'lista'; orderPage = 1; go('reservas'); });
     if (d.deliver) {
       const o = orders.find((x) => x.id === +d.deliver);
@@ -727,6 +765,46 @@ async function viewClientes() {
     openForm(`Nueva contraseña para ${c.name}`, `<label>Contraseña nueva (mínimo 8)<input name="password" minlength="8" required></label>`,
       async (d) => { await api('POST', `/customers/${id}/password`, d); toast('Contraseña actualizada'); });
   };
+}
+
+// ---------- CADETES ----------
+async function viewCadetes() {
+  const list = await get('/couriers');
+  $('#main').innerHTML = `<div class="page-head"><h2>Cadetes</h2><button class="btn" id="new">${icon('plus')}Nuevo</button></div>
+    <p class="page-sub">Los cadetes propios se asignan a las reservas con envío y se les avisa por WhatsApp cuando el paquete está listo. Las cadeterías externas se coordinan por fuera de la app.</p>
+    ${list.map((c) => `<div class="card item"><div class="item-main row" style="flex-wrap:nowrap;gap:.8rem"><span class="avatar">${esc(c.name.trim()[0]?.toUpperCase() ?? '')}</span>
+        <div style="min-width:0"><b>${esc(c.name)}</b><div class="muted">${esc(c.phone)}${c.open_orders ? ` · ${c.open_orders} ${c.open_orders === 1 ? 'envío' : 'envíos'} en curso` : ''}</div>
+          ${c.note ? `<div class="muted">${esc(c.note)}</div>` : ''}</div></div>
+      <div class="item-actions"><button class="link" data-edit="${c.id}">${icon('edit')}Editar</button><button class="link danger" data-del="${c.id}">${icon('trash')}Dar de baja</button></div></div>`).join('')
+      || `<div class="card empty-state">${icon('truck')}<p><b>Todavía no hay cadetes</b></p><p>Cargá los cadetes propios para asignarles los envíos.</p></div>`}`;
+  $('#new').onclick = () => courierEdit(null);
+  $('#main').onclick = (e) => {
+    const d = e.target.dataset, id = +(d.edit || d.del); if (!id) return;
+    const c = list.find((x) => x.id === id);
+    if (d.edit) courierEdit(c);
+    if (d.del) safe(async () => {
+      const yes = await confirmDlg({
+        title: `¿Dar de baja a ${c.name}?`, ok: 'Sí, dar de baja', danger: true,
+        body: `<p class="muted">Deja de aparecer para asignar envíos. Las reservas ya entregadas siguen mostrando que las llevó.</p>
+          ${c.open_orders ? `<p><b>Tiene ${c.open_orders === 1 ? '1 envío en curso, que queda' : `${c.open_orders} envíos en curso, que quedan`} sin cadete.</b></p>` : ''}`,
+      });
+      if (!yes) return;
+      await api('DELETE', `/couriers/${id}`);
+      toast('Cadete dado de baja');
+      viewCadetes();
+    });
+  };
+}
+
+function courierEdit(c) {
+  c = c ?? { name: '', phone: '', note: '' };
+  openForm(c.id ? 'Editar cadete' : 'Nuevo cadete', `<label>Nombre<input name="name" required maxlength="100" value="${esc(c.name)}"></label>
+    <label>Celular (WhatsApp)<input name="phone" type="tel" required value="${esc(c.phone)}" placeholder="381 555-1234"></label>
+    <label>Nota <span class="muted">(opcional)</span><input name="note" maxlength="200" value="${esc(c.note ?? '')}" placeholder="Ej: moto, zona sur"></label>`,
+  async (f) => {
+    await (c.id ? api('PUT', `/couriers/${c.id}`, f) : api('POST', '/couriers', f));
+    toast('Cadete guardado'); viewCadetes();
+  });
 }
 
 safe(start);

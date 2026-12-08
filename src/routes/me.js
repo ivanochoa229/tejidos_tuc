@@ -8,11 +8,14 @@ export function meRoutes(orders, auth, r2) {
   // Pedir la contraseña para cambiar el email no sirve si se puede probar sin límite.
   const limit = createLimiter(10, 15 * 60 * 1000);
 
+  // El celular del cadete es para el local, no para el cliente.
+  const mine = ({ courier_phone, ...o }) => o;
+
   return [
-    ['GET', '/orders', ({ user }) => orders.list({ userId: user.id })],
-    ['POST', '/orders', ({ user, body }) => orders.create(user.id, body)],
-    ['POST', '/orders/:id/cancel', ({ user, params }) => orders.cancel(params.id, { userId: user.id })],
-    ['PUT', '/orders/:id/address', ({ user, params, body }) => orders.setAddress(params.id, { userId: user.id, address: body.address })],
+    ['GET', '/orders', ({ user }) => orders.list({ userId: user.id }).map(mine)],
+    ['POST', '/orders', ({ user, body }) => mine(orders.create(user.id, body))],
+    ['POST', '/orders/:id/cancel', ({ user, params }) => mine(orders.cancel(params.id, { userId: user.id }))],
+    ['PUT', '/orders/:id/address', ({ user, params, body }) => mine(orders.setAddress(params.id, { userId: user.id, address: body.address }))],
     ['GET', '/settings', () => ({ reserva_dias: orders.reservaDias(), images: images.enabled })],
 
     // Mi perfil: el nombre no se cambia acá; el email, el celular, la dirección y la foto sí (todo opcional).
