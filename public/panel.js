@@ -617,7 +617,7 @@ function courierMessage(o) {
     + `Dirección: ${addressText(o.address)}\n`
     + `Mapa: ${mapsLink(o.address)}`
     + (o.note ? `\nNota del cliente: ${o.note}` : '')
-    + `\n\nTotal del pedido: ${money(o.total + o.shipping)}.`;
+    + `\n\nCobrar: ${money(o.total + o.shipping)}.`;
 }
 
 function notifyCourier(o) {
