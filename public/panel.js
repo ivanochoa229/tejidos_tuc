@@ -457,7 +457,18 @@ async function viewPromos() {
     const d = e.target.dataset, id = +(d.edit || d.del || d.toggle); if (!id) return;
     const p = promos.find((x) => x.id === id);
     if (d.edit) promoForm(p, products, cats);
-    if (d.del && confirm(`¿Borrar "${p.name}"?`)) safe(async () => { await api('DELETE', `/promotions/${id}`); viewPromos(); });
+    if (d.del) safe(async () => {
+      const yes = await confirmDlg({
+        title: `¿Borrar la promoción "${p.name}"?`, ok: 'Sí, borrar', danger: true,
+        body: `<p class="muted">${esc(promoDesc(p, products, cats))}</p>
+          <p class="muted">Deja de aplicarse en las ventas nuevas. Las ventas ya hechas no cambian. No se puede deshacer:
+            si solo querés frenarla por un tiempo, usá <b>Pausar</b>.</p>`,
+      });
+      if (!yes) return;
+      await api('DELETE', `/promotions/${id}`);
+      toast('Promoción borrada');
+      viewPromos();
+    });
     if (d.toggle) safe(async () => { await api('PUT', `/promotions/${id}`, { ...p, active: !p.active }); viewPromos(); });
   };
 }
