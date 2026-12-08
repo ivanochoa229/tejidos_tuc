@@ -1,5 +1,6 @@
 import { tx } from './db.js';
 import { convertPrice } from '../public/units.js';
+import { splitAddress } from '../public/lib.js';
 import { HttpError, bad, notFound, str, int } from './http.js';
 import { address as parseAddress } from './auth.js';
 
@@ -52,6 +53,8 @@ export function createOrders(db, sales) {
     const profileAddress = q('SELECT address FROM users WHERE id=?').get(userId)?.address ?? null;
     const address = delivery === 'envio' ? parseAddress(body.address) ?? profileAddress : null;
     if (delivery === 'envio' && !address) throw bad('Falta la dirección de envío');
+    // Un enlace de Maps solo trae coordenadas: para el envío hace falta también la calle y el número.
+    if (delivery === 'envio' && !splitAddress(address).text) throw bad('Escribí también la calle y el número');
 
     return getOrder(tx(db, () => {
       for (const l of r.priced) {

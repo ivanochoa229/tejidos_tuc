@@ -39,7 +39,25 @@ test('se puede reservar con la ubicación pegada de Google Maps', async (t) => {
   const cust = client();
   await cust('POST', '/api/auth/register', { email: 'ana@x.com', password: 'secreta123', name: 'Ana' });
 
-  const o = (await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], delivery: 'envio', address: SHARED })).body;
+  const reserve = (address) => cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], delivery: 'envio', address });
+
+  // Solo el enlace (ubicación actual o pin): trae coordenadas, no la calle. No alcanza para el envío.
+  const soloLink = await reserve('https://maps.app.goo.gl/FReWe6rVZZ936Adm7');
+  assert.equal(soloLink.status, 400);
+  assert.match(soloLink.body.error, /calle y el número/);
+  assert.equal((await reserve('Marcador colocado https://maps.app.goo.gl/FReWe6rVZZ936Adm7')).status, 400);
+  assert.equal((await cust('GET', '/api/me/profile')).body.address, null, 'no se guarda en el perfil si falla');
+
+  // El enlace más la calle escrita a mano sí.
+  const conCalle = 'https://maps.app.goo.gl/FReWe6rVZZ936Adm7 Laprida 100, timbre B';
+  assert.equal((await reserve(conCalle)).body.address, conCalle);
+
+  const o = (await reserve(SHARED)).body;
   assert.equal(o.address, SHARED, 'se guarda tal cual, con el enlace');
-  assert.equal((await cust('GET', '/api/me/profile')).body.address, SHARED);
+  assert.equal((await cust('GET', '/api/me/profile')).body.address, conCalle, 'el perfil guarda la primera');
+
+  // En el perfil es opcional: ahí se acepta solo el enlace.
+  assert.equal((await cust('PUT', '/api/me/profile', { address: 'https://maps.app.goo.gl/FReWe6rVZZ936Adm7' })).status, 200);
+  // Pero para reservar con la del perfil hace falta la calle.
+  assert.equal((await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], delivery: 'envio' })).status, 400);
 });

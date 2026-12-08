@@ -171,21 +171,28 @@ const draftAddress = () => state.address ?? state.user?.address ?? '';
 function addressField({ label, name = '', id = '', value = '' }) {
   return `<label>${label}<textarea ${name ? `name="${name}"` : ''} ${id ? `id="${id}"` : ''} rows="3" maxlength="300"
       autocomplete="street-address" placeholder="Calle y número, barrio, ciudad. O pegá la ubicación de Google Maps.">${esc(value)}</textarea></label>
-    <p class="addr-ok" hidden>${icon('check')}Ubicación de Google Maps agregada</p>
+    <p class="addr-ok" hidden></p>
     <details class="maps-help"><summary>${icon('pin')}¿Cómo copio mi ubicación de Google Maps?</summary>
       <ol><li>Abrí <b>Google Maps</b> y buscá tu dirección. También podés mantener presionado sobre tu casa hasta que aparezca un pin rojo.</li>
         <li>Abajo, tocá <b>Compartir</b>. Si no lo ves, deslizá hacia arriba el cuadro con la dirección.</li>
         <li>Elegí <b>Copiar</b>.</li>
         <li>Volvé acá, mantené presionado el campo de la dirección y tocá <b>Pegar</b>.</li></ol>
       <p class="muted">Se pega la dirección con un enlace al mapa, así sabemos exactamente dónde queda.
-        Agregá piso, departamento o alguna referencia si hace falta.</p></details>`;
+        Si se pega solo el enlace, escribí también la calle y el número. Agregá piso, departamento o alguna referencia si hace falta.</p></details>`;
 }
-// Avisa cuando lo escrito trae un enlace de Google Maps. onInput recibe el texto en cada cambio.
+// Avisa cuando lo escrito trae un enlace de Google Maps. Si es solo el enlace (compartir la ubicación
+// o un pin trae coordenadas, no la dirección), pide la calle y el número. onInput recibe el texto en cada cambio.
 function wireAddress(textarea, onInput = () => {}) {
-  const ok = textarea.closest('label').nextElementSibling;
-  const check = () => { ok.hidden = !splitAddress(textarea.value).url; onInput(textarea.value); };
-  textarea.addEventListener('input', check);
-  ok.hidden = !splitAddress(textarea.value).url;
+  const note = textarea.closest('label').nextElementSibling;
+  const show = () => {
+    const { text, url } = splitAddress(textarea.value);
+    note.hidden = !url;
+    note.classList.toggle('warn', !!url && !text);
+    note.innerHTML = !url ? '' : text ? `${icon('check')}Ubicación de Google Maps agregada`
+      : `${icon('alert')}<span>Ubicación agregada. Escribí también la calle y el número (y piso o timbre si hace falta).</span>`;
+  };
+  textarea.addEventListener('input', () => { show(); onInput(textarea.value); });
+  show();
 }
 
 function deliveryHtml() {
@@ -218,9 +225,9 @@ const STATUS = {
 async function reserve() {
   const btn = $('#reserve', sheet);
   const address = shipping() ? draftAddress().trim() : null;
-  if (shipping() && !address) {
+  if (shipping() && !splitAddress(address).text) {
     $('#address', sheet).focus();
-    return toast('Indicá la dirección de envío', true);
+    return toast(address ? 'Escribí también la calle y el número' : 'Indicá la dirección de envío', true);
   }
   btn.disabled = true;
   try {
