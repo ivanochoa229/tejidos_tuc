@@ -589,8 +589,12 @@ function waLink(phone, text) {
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
 
+// Enlace a Google Maps con la dirección (es un enlace común: no usa la API ni tiene costo).
+const mapsLink = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+
 function readyMessage(o, shipping) {
-  return `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ya está lista para retirar:\n\n`
+  const ready = o.delivery === 'envio' ? `ya está lista y te la enviamos a ${o.address}` : 'ya está lista para retirar';
+  return `¡Hola ${o.customer_name.split(' ')[0]}! Tu reserva #${o.id} de Tejidos TUC ${ready}:\n\n`
     + o.items.map((i) => `• ${i.name} ×${amount(i.qty, i.unit)}: ${money(i.qty * i.unit_price - i.discount)}`
       + (i.promo_name ? ` (${i.promo_name})` : '')).join('\n')
     + (shipping ? `\n• Envío: ${money(shipping)}` : '')
@@ -647,6 +651,9 @@ async function viewReservas() {
           <div class="order-meta"><span>${esc(o.customer_email)}</span>${o.customer_phone ? `<span>${esc(o.customer_phone)}</span>` : ''}</div></div>
           <span class="tag ${cls}">${label}</span></div>
         <div class="order-meta"><span>${icon('clock')}Reservada ${esc(fmtDateTime(o.created_at))}</span>${open ? `<span>Vence ${esc(fmtDateTime(o.expires_at))}</span>` : ''}</div>
+        ${o.delivery === 'envio'
+          ? `<a class="order-addr" href="${esc(mapsLink(o.address))}" target="_blank" rel="noopener">${icon('truck')}<span><b>Envío a domicilio</b><br>${esc(o.address)}</span>${icon('pin')}</a>`
+          : `<div class="order-meta"><span>${icon('bag')}Retira en el local</span></div>`}
         <table class="order-items"><tbody>${o.items.map((i) => `<tr><td>${esc(i.name)}${i.promo_name ? `<div class="promo">${icon('tag')}${esc(i.promo_name)}</div>` : ''}</td>
           <td class="n">×${amount(i.qty, i.unit)}</td><td class="n">${money(i.qty * i.unit_price - i.discount)}</td></tr>`).join('')}
           ${o.shipping ? `<tr><td>Envío</td><td></td><td class="n">${money(o.shipping)}</td></tr>` : ''}</tbody></table>
@@ -690,7 +697,8 @@ async function viewClientes() {
   const list = await get('/customers');
   $('#main').innerHTML = `<div class="page-head"><h2>Clientes</h2></div><p class="page-sub">Cuentas creadas desde el catálogo. Si alguien olvida su contraseña, le podés poner una nueva.</p>
     ${list.map((c) => `<div class="card item"><div class="item-main row" style="flex-wrap:nowrap;gap:.8rem"><span class="avatar">${esc(c.name.trim()[0]?.toUpperCase() ?? '')}</span>
-        <div style="min-width:0"><b>${esc(c.name)}</b><div class="muted" style="overflow-wrap:anywhere">${esc(c.email)}${c.phone ? ` · ${esc(c.phone)}` : ''}</div></div></div>
+        <div style="min-width:0"><b>${esc(c.name)}</b><div class="muted" style="overflow-wrap:anywhere">${esc(c.email)}${c.phone ? ` · ${esc(c.phone)}` : ''}</div>
+          ${c.address ? `<a class="muted addr" href="${esc(mapsLink(c.address))}" target="_blank" rel="noopener">${icon('pin')}${esc(c.address)}</a>` : ''}</div></div>
       <div class="item-actions"><button class="link" data-pw="${c.id}">${icon('key')}Nueva contraseña</button></div></div>`).join('')
       || `<div class="card empty-state">${icon('users')}<p>Todavía no hay clientes registrados.</p></div>`}`;
   $('#main').onclick = (e) => {

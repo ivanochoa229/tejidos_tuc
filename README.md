@@ -63,6 +63,8 @@ Cada cambio de stock (ingresos, ajustes, ventas, anulaciones y reservas) queda e
 2. En *Reservas*, el admin la marca como **lista** (eso renueva el plazo) y le avisa por WhatsApp con un toque.
 3. Al retirar, **Entregar y cobrar** registra la venta con los precios del momento en que reservó.
 
+Al reservar, el cliente elige **retiro en el local** o **envío a domicilio**. Para el envío se usa la dirección de su perfil o una que escriba para ese pedido. Si no tenía una en el perfil, la que escriba queda guardada ahí. Cada reserva guarda su propia copia de la dirección. En *Reservas*, la dirección abre Google Maps con un enlace común, sin la API de Google y sin costo, y el aviso por WhatsApp dice adónde se envía.
+
 Si no se retira en el plazo configurado (3 días por defecto, editable en *Reservas*), la reserva vence y el stock vuelve. El cliente o el admin también pueden cancelarla. Cada cliente puede tener como máximo 5 reservas abiertas.
 
 ## Estructura

@@ -1,10 +1,12 @@
 import { tx } from './db.js';
 import { convertPrice } from '../public/units.js';
 import { HttpError, bad, notFound, str, int } from './http.js';
+import { address as parseAddress } from './auth.js';
 
 export const ACTIVE = ['pendiente', 'lista'];
 const MAX_ACTIVE_PER_CUSTOMER = 5;
 const MAX_ITEMS = 50;
+export const DELIVERY = ['retiro', 'envio'];
 
 // Reservas hechas por clientes desde el catálogo.
 export function createOrders(db, sales) {
@@ -43,14 +45,24 @@ export function createOrders(db, sales) {
     }
     const r = sales.quote([...merged].map(([product_id, qty]) => ({ product_id, qty })));
 
+    // Retiro en el local (por defecto) o envío a domicilio. Para el envío, si no se indica
+    // otra dirección, se usa la del perfil; si el perfil no tenía, queda guardada ahí.
+    const delivery = body.delivery ?? 'retiro';
+    if (!DELIVERY.includes(delivery)) throw bad('Forma de entrega inválida');
+    const profileAddress = q('SELECT address FROM users WHERE id=?').get(userId)?.address ?? null;
+    const address = delivery === 'envio' ? parseAddress(body.address) ?? profileAddress : null;
+    if (delivery === 'envio' && !address) throw bad('Falta la dirección de envío');
+
     return getOrder(tx(db, () => {
       for (const l of r.priced) {
         const { stock } = q('SELECT stock FROM products WHERE id=?').get(l.product.id);
         if (stock < l.qty) throw new HttpError(409, `No hay stock suficiente de "${l.product.name}"`);
       }
-      const { lastInsertRowid } = q(`INSERT INTO orders (user_id, expires_at, subtotal, discount, total, note)
-                                     VALUES (?,?,?,?,?,?)`)
-        .run(userId, expiryFromNow(), r.subtotal, r.discount, r.total, str(body.note, 'nota', { required: false, max: 500 }));
+      const { lastInsertRowid } = q(`INSERT INTO orders (user_id, expires_at, subtotal, discount, total, note, delivery, address)
+                                     VALUES (?,?,?,?,?,?,?,?)`)
+        .run(userId, expiryFromNow(), r.subtotal, r.discount, r.total, str(body.note, 'nota', { required: false, max: 500 }),
+          delivery, address);
+      if (address && !profileAddress) q('UPDATE users SET address=? WHERE id=?').run(address, userId);
       const id = Number(lastInsertRowid);
       for (const l of r.priced) {
         q(`INSERT INTO order_items (order_id, product_id, name, qty, unit, unit_price, discount, promo_name)

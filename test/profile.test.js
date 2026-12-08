@@ -27,7 +27,7 @@ test('mi perfil exige sesión y muestra los datos', async (t) => {
   assert.equal((await client()('GET', '/api/me/profile')).status, 401);
   const { c } = await customer(client);
   const p = (await c('GET', '/api/me/profile')).body;
-  assert.deepEqual(p, { id: p.id, email: ANA.email, name: ANA.name, phone: ANA.phone, role: 'customer', avatar_url: null });
+  assert.deepEqual(p, { id: p.id, email: ANA.email, name: ANA.name, phone: ANA.phone, address: null, role: 'customer', avatar_url: null });
 });
 
 test('cambiar y borrar el celular', async (t) => {
@@ -38,6 +38,17 @@ test('cambiar y borrar el celular', async (t) => {
   assert.equal((await c('PUT', '/api/me/profile', { phone: '123' })).status, 400, 'muy corto');
   assert.equal((await c('PUT', '/api/me/profile', { phone: '' })).body.phone, null, 'es opcional');
   assert.equal((await c('GET', '/api/auth/me')).body.user.phone, null);
+});
+
+test('cambiar y borrar la dirección', async (t) => {
+  const { client } = await start(t);
+  const { c } = await customer(client);
+  const put = (body) => c('PUT', '/api/me/profile', body);
+  assert.equal((await put({ address: '  San Martín 1234, Barrio Norte  ' })).body.address, 'San Martín 1234, Barrio Norte');
+  assert.equal((await put({ phone: '3815550000' })).body.address, 'San Martín 1234, Barrio Norte', 'si no viene, no se toca');
+  assert.equal((await put({ address: 'x'.repeat(201) })).status, 400);
+  assert.equal((await put({ address: '' })).body.address, null, 'es opcional');
+  assert.equal((await c('GET', '/api/auth/me')).body.user.address, null);
 });
 
 test('cambiar el email pide la contraseña y no puede repetirse', async (t) => {

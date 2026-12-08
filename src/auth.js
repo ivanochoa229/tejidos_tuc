@@ -44,9 +44,12 @@ export const phone = (v) => {
   return p;
 };
 
+// Dirección opcional, en texto libre: calle, número, barrio, ciudad y alguna referencia.
+export const address = (v) => str(v, 'dirección', { required: false, max: 200 });
+
 // imageUrl convierte avatar_key en la URL pública de la foto (null si no hay R2).
 export const publicUser = (u, imageUrl = () => null) => u && {
-  id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role, avatar_url: imageUrl(u.avatar_key),
+  id: u.id, email: u.email, name: u.name, phone: u.phone, address: u.address, role: u.role, avatar_url: imageUrl(u.avatar_key),
 };
 
 export function createAuth(db) {
@@ -66,16 +69,17 @@ export function createAuth(db) {
 
   const getUser = (id) => q('SELECT * FROM users WHERE id=?').get(id) ?? null;
 
-  // Datos que el usuario edita desde "Mi perfil". Cambiar el email (con el que se ingresa)
+  // Datos que el usuario edita desde "Mi perfil" (lo que no viene, queda como estaba). Cambiar el email (con el que se ingresa)
   // pide la contraseña actual, por si alguien encuentra la sesión abierta.
-  async function updateProfile(userId, { email: e, phone: ph, current_password }) {
+  async function updateProfile(userId, { email: e, phone: ph, address: addr, current_password }) {
     const user = getUser(userId);
     if (!user) throw new HttpError(404, 'No encontrado');
     const newEmail = e === undefined ? user.email : email(e);
     if (newEmail !== user.email && !(await verifyPassword(String(current_password ?? ''), user.password_hash)))
       throw new HttpError(403, 'Para cambiar el email, ingresá tu contraseña actual');
     try {
-      q('UPDATE users SET email=?, phone=? WHERE id=?').run(newEmail, ph === undefined ? user.phone : phone(ph), userId);
+      q('UPDATE users SET email=?, phone=?, address=? WHERE id=?').run(newEmail,
+        ph === undefined ? user.phone : phone(ph), addr === undefined ? user.address : address(addr), userId);
     } catch (err) {
       if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'Ya existe una cuenta con ese email');
       throw err;

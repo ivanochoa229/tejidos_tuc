@@ -162,3 +162,36 @@ test('el listado de reservas del panel se pagina de a 5', async (t) => {
   assert.equal(p2.orders.at(-1).id, o.id, 'las más viejas al final');
   assert.equal((await admin('GET', `${A}/orders?status=pendiente&page=99`)).body.page, 3, 'una página de más va a la última');
 });
+
+test('reserva con envío: usa la dirección del perfil o la indicada, y guarda su propia copia', async (t) => {
+  const { admin, cust, p } = await setup(t);
+  const reserve = (body) => cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], ...body });
+
+  const retiro = (await reserve({})).body;
+  assert.equal(retiro.delivery, 'retiro', 'por defecto se retira en el local');
+  assert.equal(retiro.address, null);
+  assert.equal((await reserve({ delivery: 'retiro', address: 'Ignorada 1' })).body.address, null);
+
+  assert.equal((await reserve({ delivery: 'moto' })).status, 400);
+  const sinDireccion = await reserve({ delivery: 'envio' });
+  assert.equal(sinDireccion.status, 400);
+  assert.match(sinDireccion.body.error, /dirección/);
+
+  // Sin dirección en el perfil: la indicada queda guardada en el perfil.
+  const primera = (await reserve({ delivery: 'envio', address: ' Laprida 100, Centro ' })).body;
+  assert.equal(primera.delivery, 'envio');
+  assert.equal(primera.address, 'Laprida 100, Centro');
+  assert.equal((await cust('GET', '/api/me/profile')).body.address, 'Laprida 100, Centro');
+
+  // Si no se indica, se usa la del perfil. Otra dirección para un pedido no pisa la del perfil.
+  assert.equal((await reserve({ delivery: 'envio' })).body.address, 'Laprida 100, Centro');
+  assert.equal((await reserve({ delivery: 'envio', address: 'Casa de mi mamá, Yerba Buena' })).body.address, 'Casa de mi mamá, Yerba Buena');
+  assert.equal((await cust('GET', '/api/me/profile')).body.address, 'Laprida 100, Centro');
+
+  // Cambiar la dirección del perfil no cambia la de las reservas ya hechas; el admin la ve.
+  await cust('PUT', '/api/me/profile', { address: 'Otra 999' });
+  const enPanel = (await admin('GET', `${A}/orders?status=pendiente`)).body.orders.find((o) => o.id === primera.id);
+  assert.equal(enPanel.delivery, 'envio');
+  assert.equal(enPanel.address, 'Laprida 100, Centro');
+  assert.equal((await admin('GET', `${A}/customers`)).body.find((c) => c.email === 'ana@x.com').address, 'Otra 999');
+});

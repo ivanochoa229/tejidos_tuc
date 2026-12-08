@@ -14,7 +14,7 @@ export function meRoutes(orders, auth, r2) {
     ['POST', '/orders/:id/cancel', ({ user, params }) => orders.cancel(params.id, { userId: user.id })],
     ['GET', '/settings', () => ({ reserva_dias: orders.reservaDias(), images: images.enabled })],
 
-    // Mi perfil: el nombre no se cambia acá; el email, el celular y la foto sí (todo opcional).
+    // Mi perfil: el nombre no se cambia acá; el email, el celular, la dirección y la foto sí (todo opcional).
     ['GET', '/profile', ({ user }) => profile(user.id)],
     ['PUT', '/profile', async ({ user, body, ip }) => {
       if (body.email !== undefined && String(body.email).trim().toLowerCase() !== user.email) limit(`${ip}:${user.id}`);

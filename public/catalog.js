@@ -8,6 +8,8 @@ const state = {
   category: null,
   user: null,
   cart: JSON.parse(localStorage.getItem('cart') || '[]'), // [{ id, qty }]
+  delivery: 'retiro', // 'retiro' o 'envio'
+  address: null, // dirección escrita para este pedido (null: la del perfil)
 };
 
 const sheet = $('#sheet');
@@ -147,8 +149,9 @@ async function showCart() {
         <div class="kv save"><span>Ahorrás</span><span>−${money(q.discount)}</span></div>` : ''}
       <div class="kv tot"><span>Total</span><b>${money(q.total)}</b></div>
     </div>
-    <p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>
+    ${deliveryHtml()}
     <button class="btn big" id="reserve">Reservar pedido</button>`);
+  wireDelivery();
   sheet.querySelectorAll('.cart-line').forEach((el) => {
     const i = +el.dataset.i;
     wireStepper($('.stepper', el), stepFor(byId(state.cart[i].id)), (v) => {
@@ -161,10 +164,32 @@ async function showCart() {
   $('#reserve', sheet).onclick = () => (state.user ? reserve() : showAccount('Para reservar, ingresá o creá tu cuenta.'));
 }
 
+// Retiro en el local o envío a domicilio. La dirección se completa con la del perfil.
+const shipping = () => state.delivery === 'envio';
+const draftAddress = () => state.address ?? state.user?.address ?? '';
+function deliveryHtml() {
+  return `<div class="tabs delivery" role="radiogroup" aria-label="Entrega">
+      <button type="button" role="radio" data-delivery="retiro" class="${shipping() ? '' : 'on'}" aria-checked="${!shipping()}">${icon('bag')}Retiro en el local</button>
+      <button type="button" role="radio" data-delivery="envio" class="${shipping() ? 'on' : ''}" aria-checked="${shipping()}">${icon('truck')}Envío a domicilio</button></div>
+    ${shipping()
+      ? `<label>Dirección de envío<textarea id="address" rows="2" maxlength="200" autocomplete="street-address"
+          placeholder="Calle y número, barrio, ciudad. Alguna referencia si hace falta.">${esc(draftAddress())}</textarea></label>
+        <p class="pickup-note">${icon('truck')}<span>Pagás al recibir. El costo del envío te lo confirmamos por WhatsApp.</span></p>`
+      : `<p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>`}`;
+}
+function wireDelivery() {
+  sheet.querySelectorAll('[data-delivery]').forEach((b) => (b.onclick = () => {
+    state.delivery = b.dataset.delivery;
+    showCart();
+  }));
+  const addr = $('#address', sheet);
+  if (addr) addr.oninput = () => (state.address = addr.value);
+}
+
 const fmtDate = (s) => new Date(s.replace(' ', 'T')).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 const STATUS = {
   pendiente: ['Preparando', 'pending'],
-  lista: ['Lista para retirar', 'ok'],
+  lista: ['Lista para retirar', 'ok'], // con envío: 'Lista para enviar'
   entregada: ['Entregada', ''],
   cancelada: ['Cancelada', 'warn'],
   vencida: ['Vencida', 'warn'],
@@ -172,9 +197,18 @@ const STATUS = {
 
 async function reserve() {
   const btn = $('#reserve', sheet);
+  const address = shipping() ? draftAddress().trim() : null;
+  if (shipping() && !address) {
+    $('#address', sheet).focus();
+    return toast('Indicá la dirección de envío', true);
+  }
   btn.disabled = true;
   try {
-    const o = await request('POST', '/api/me/orders', { items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })) });
+    const o = await request('POST', '/api/me/orders', {
+      items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })), delivery: state.delivery, address,
+    });
+    if (!state.user.address && o.address) state.user.address = o.address; // quedó guardada en el perfil
+    state.address = null;
     state.cart = [];
     saveCart();
     drawCartBar();
@@ -183,9 +217,11 @@ async function reserve() {
     openSheet(`<div class="done"><div class="mark">${icon('check')}</div>
       <p class="eyebrow">Reserva #${o.id}</p>
       <h2>¡Listo, la reservamos!</h2>
-      <p class="muted">Total a pagar en el local</p>
+      <p class="muted">${o.delivery === 'envio' ? 'Total a pagar al recibir, más el envío' : 'Total a pagar en el local'}</p>
       <div class="big-total">${money(o.total)}</div>
-      <p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>
+      ${o.delivery === 'envio'
+        ? `<p class="pickup-note">${icon('truck')}<span>Te la enviamos a <b>${esc(o.address)}</b>. Te avisamos por WhatsApp cuando esté lista, con el costo del envío.</span></p>`
+        : `<p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>`}
       <button class="btn big" id="ok">Seguir mirando</button></div>`);
     $('#ok', sheet).onclick = () => sheet.close();
   } catch (e) {
@@ -201,7 +237,10 @@ async function drawMyOrders(box) {
   box.innerHTML = `<h3>Mis reservas</h3>${orders.map((o) => {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
-    return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b><span class="tag ${cls}">${label}</span></div>
+    const envio = o.delivery === 'envio';
+    return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b>
+        <span class="tag ${cls}">${envio && o.status === 'lista' ? 'Lista para enviar' : label}</span></div>
+      <p class="order-delivery">${envio ? `${icon('truck')}<span>Envío a ${esc(o.address)}</span>` : `${icon('bag')}<span>Retiro en el local</span>`}</p>
       <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
       <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
       ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
@@ -237,6 +276,7 @@ function showAccount(message = '', tab = 'login') {
     const u = state.user;
     openSheet(`<button class="profile" id="toProfile" aria-label="Mi perfil">${avatarHtml(u)}
         <div><h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}${u.phone ? ` · ${esc(u.phone)}` : ''}</p>
+          ${u.address ? `<p class="muted">${esc(u.address)}</p>` : ''}
           <span class="link-text">${icon('edit')}Mi perfil</span></div></button>
       ${u.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
       <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
@@ -278,7 +318,7 @@ function showAccount(message = '', tab = 'login') {
   };
 }
 
-// Mi perfil: el email, el celular y la foto se pueden cambiar; todo es opcional salvo el email,
+// Mi perfil: el email, el celular, la dirección y la foto se pueden cambiar; todo es opcional salvo el email,
 // que es con el que se ingresa. Cambiarlo pide la contraseña actual.
 async function showProfile() {
   const settings = await safe(() => request('GET', '/api/me/settings'));
@@ -302,6 +342,9 @@ async function showProfile() {
         <input name="current_password" type="password" autocomplete="current-password"></label>
       <label>Celular <span class="muted">(opcional, para avisarte cuando tu pedido esté listo)</span>
         <input name="phone" type="tel" autocomplete="tel" inputmode="tel" value="${esc(u.phone ?? '')}"></label>
+      <label>Dirección <span class="muted">(opcional, para los envíos a domicilio)</span>
+        <textarea name="address" rows="2" maxlength="200" autocomplete="street-address"
+          placeholder="Calle y número, barrio, ciudad">${esc(u.address ?? '')}</textarea></label>
       <button class="btn big">Guardar cambios</button>
       <button type="button" class="btn secondary block" id="back">Volver</button>
     </form>`);
