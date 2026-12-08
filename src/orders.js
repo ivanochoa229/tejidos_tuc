@@ -17,8 +17,9 @@ export function createOrders(db, sales) {
   const reservaDias = () => Number(getSetting('reserva_dias')) || 3;
   const expiryFromNow = () => q(`SELECT datetime('now','localtime', ?) AS t`).get(`+${reservaDias()} days`).t;
 
-  const orderSql = `SELECT o.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone
-                    FROM orders o JOIN users u ON u.id = o.user_id`;
+  const orderSql = `SELECT o.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
+                           c.name AS courier_name, c.phone AS courier_phone
+                    FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN couriers c ON c.id = o.courier_id`;
   // Dirección para un envío: hace falta, y con algo más que un enlace de Maps, que solo trae coordenadas.
   const shippingAddress = (address) => {
     if (!address) throw bad('Falta la dirección de envío');
@@ -99,6 +100,22 @@ export function createOrders(db, sales) {
     if (!ACTIVE.includes(o.status)) throw bad(`La reserva ya está ${o.status}`);
     if (o.delivery !== 'envio') throw bad('La reserva es para retirar en el local');
     q('UPDATE orders SET address=? WHERE id=?').run(shippingAddress(parseAddress(address)), id);
+    return getOrder(id);
+  }
+
+  // Quién lleva una reserva con envío: un cadete propio (su id), una cadetería externa ('externa',
+  // se coordina fuera de la app) o nadie todavía (null).
+  function setCourier(id, value) {
+    const o = getOrder(id);
+    if (!ACTIVE.includes(o.status)) throw bad(`La reserva ya está ${o.status}`);
+    if (o.delivery !== 'envio') throw bad('La reserva es para retirar en el local');
+    let courierId = null, external = 0;
+    if (value === 'externa') external = 1;
+    else if (value !== null && value !== undefined && value !== '') {
+      courierId = int(value, 'cadete');
+      if (!q('SELECT 1 FROM couriers WHERE id=? AND active=1').get(courierId)) throw bad('Cadete inexistente');
+    }
+    q('UPDATE orders SET courier_id=?, courier_external=? WHERE id=?').run(courierId, external, id);
     return getOrder(id);
   }
 
@@ -191,5 +208,5 @@ export function createOrders(db, sales) {
     return { reserva_dias: days };
   }
 
-  return { getOrder, create, cancel, setAddress, markReady, setShipping, deliver, expire, list, page, counts, reservaDias, setReservaDias };
+  return { getOrder, create, cancel, setAddress, setCourier, markReady, setShipping, deliver, expire, list, page, counts, reservaDias, setReservaDias };
 }
