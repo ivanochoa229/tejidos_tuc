@@ -154,6 +154,14 @@ dialog.sheet { width: min(560px, calc(100vw - 2rem)); }
 .pickup-note svg.i { margin-top: .1rem; color: var(--brand); }
 .tabs.delivery { margin: 1rem 0 .6rem; }
 .tabs.delivery button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.addr-ok { display: flex; gap: .35rem; align-items: center; margin: -.4rem 0 .6rem; color: var(--ok); font-size: .85rem; font-weight: 600; }
+.addr-ok[hidden] { display: none; }
+.maps-help { margin: 0 0 1rem; padding: .7rem .9rem; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); font-size: .88rem; }
+.maps-help summary { display: flex; gap: .45rem; align-items: center; cursor: pointer; font-weight: 600; color: var(--brand); list-style: none; }
+.maps-help summary::-webkit-details-marker { display: none; }
+.maps-help ol { margin: .6rem 0 .4rem; padding-left: 1.2rem; }
+.maps-help li { margin: .3rem 0; }
+.maps-help p { margin: 0; font-size: .84rem; }
 .order-delivery { display: flex; gap: .4rem; align-items: flex-start; margin: .35rem 0 .2rem; color: var(--ink-2); font-size: .88rem; overflow-wrap: anywhere; }
 .order-delivery svg.i { flex: none; margin-top: .1rem; color: var(--brand); }
 

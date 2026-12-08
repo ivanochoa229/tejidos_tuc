@@ -45,7 +45,8 @@ export const phone = (v) => {
 };
 
 // Dirección opcional, en texto libre: calle, número, barrio, ciudad y alguna referencia.
-export const address = (v) => str(v, 'dirección', { required: false, max: 200 });
+// Puede traer el enlace de Google Maps si se copió de ahí (por eso el largo).
+export const address = (v) => str(v, 'dirección', { required: false, max: 300 });
 
 // imageUrl convierte avatar_key en la URL pública de la foto (null si no hay R2).
 export const publicUser = (u, imageUrl = () => null) => u && {

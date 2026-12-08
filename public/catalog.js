@@ -1,4 +1,4 @@
-import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage, matcher } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage, matcher, splitAddress, addressText } from '/lib.js';
 import { UNITS } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -167,13 +167,33 @@ async function showCart() {
 // Retiro en el local o envío a domicilio. La dirección se completa con la del perfil.
 const shipping = () => state.delivery === 'envio';
 const draftAddress = () => state.address ?? state.user?.address ?? '';
+// Campo de dirección con el instructivo para copiarla de Google Maps (sin usar la API de Google).
+function addressField({ label, name = '', id = '', value = '' }) {
+  return `<label>${label}<textarea ${name ? `name="${name}"` : ''} ${id ? `id="${id}"` : ''} rows="3" maxlength="300"
+      autocomplete="street-address" placeholder="Calle y número, barrio, ciudad. O pegá la ubicación de Google Maps.">${esc(value)}</textarea></label>
+    <p class="addr-ok" hidden>${icon('check')}Ubicación de Google Maps agregada</p>
+    <details class="maps-help"><summary>${icon('pin')}¿Cómo copio mi ubicación de Google Maps?</summary>
+      <ol><li>Abrí <b>Google Maps</b> y buscá tu dirección. También podés mantener presionado sobre tu casa hasta que aparezca un pin rojo.</li>
+        <li>Abajo, tocá <b>Compartir</b>. Si no lo ves, deslizá hacia arriba el cuadro con la dirección.</li>
+        <li>Elegí <b>Copiar</b>.</li>
+        <li>Volvé acá, mantené presionado el campo de la dirección y tocá <b>Pegar</b>.</li></ol>
+      <p class="muted">Se pega la dirección con un enlace al mapa, así sabemos exactamente dónde queda.
+        Agregá piso, departamento o alguna referencia si hace falta.</p></details>`;
+}
+// Avisa cuando lo escrito trae un enlace de Google Maps. onInput recibe el texto en cada cambio.
+function wireAddress(textarea, onInput = () => {}) {
+  const ok = textarea.closest('label').nextElementSibling;
+  const check = () => { ok.hidden = !splitAddress(textarea.value).url; onInput(textarea.value); };
+  textarea.addEventListener('input', check);
+  ok.hidden = !splitAddress(textarea.value).url;
+}
+
 function deliveryHtml() {
   return `<div class="tabs delivery" role="radiogroup" aria-label="Entrega">
       <button type="button" role="radio" data-delivery="retiro" class="${shipping() ? '' : 'on'}" aria-checked="${!shipping()}">${icon('bag')}Retiro en el local</button>
       <button type="button" role="radio" data-delivery="envio" class="${shipping() ? 'on' : ''}" aria-checked="${shipping()}">${icon('truck')}Envío a domicilio</button></div>
     ${shipping()
-      ? `<label>Dirección de envío<textarea id="address" rows="2" maxlength="200" autocomplete="street-address"
-          placeholder="Calle y número, barrio, ciudad. Alguna referencia si hace falta.">${esc(draftAddress())}</textarea></label>
+      ? `${addressField({ label: 'Dirección de envío', id: 'address', value: draftAddress() })}
         <p class="pickup-note">${icon('truck')}<span>Pagás al recibir. El costo del envío te lo confirmamos por WhatsApp.</span></p>`
       : `<p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>`}`;
 }
@@ -183,7 +203,7 @@ function wireDelivery() {
     showCart();
   }));
   const addr = $('#address', sheet);
-  if (addr) addr.oninput = () => (state.address = addr.value);
+  if (addr) wireAddress(addr, (v) => (state.address = v));
 }
 
 const fmtDate = (s) => new Date(s.replace(' ', 'T')).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -220,7 +240,7 @@ async function reserve() {
       <p class="muted">${o.delivery === 'envio' ? 'Total a pagar al recibir, más el envío' : 'Total a pagar en el local'}</p>
       <div class="big-total">${money(o.total)}</div>
       ${o.delivery === 'envio'
-        ? `<p class="pickup-note">${icon('truck')}<span>Te la enviamos a <b>${esc(o.address)}</b>. Te avisamos por WhatsApp cuando esté lista, con el costo del envío.</span></p>`
+        ? `<p class="pickup-note">${icon('truck')}<span>Te la enviamos a <b>${esc(addressText(o.address))}</b>. Te avisamos por WhatsApp cuando esté lista, con el costo del envío.</span></p>`
         : `<p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>`}
       <button class="btn big" id="ok">Seguir mirando</button></div>`);
     $('#ok', sheet).onclick = () => sheet.close();
@@ -240,7 +260,7 @@ async function drawMyOrders(box) {
     const envio = o.delivery === 'envio';
     return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b>
         <span class="tag ${cls}">${envio && o.status === 'lista' ? 'Lista para enviar' : label}</span></div>
-      <p class="order-delivery">${envio ? `${icon('truck')}<span>Envío a ${esc(o.address)}</span>` : `${icon('bag')}<span>Retiro en el local</span>`}</p>
+      <p class="order-delivery">${envio ? `${icon('truck')}<span>Envío a ${esc(addressText(o.address))}</span>` : `${icon('bag')}<span>Retiro en el local</span>`}</p>
       <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
       <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
       ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
@@ -276,7 +296,7 @@ function showAccount(message = '', tab = 'login') {
     const u = state.user;
     openSheet(`<button class="profile" id="toProfile" aria-label="Mi perfil">${avatarHtml(u)}
         <div><h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}${u.phone ? ` · ${esc(u.phone)}` : ''}</p>
-          ${u.address ? `<p class="muted">${esc(u.address)}</p>` : ''}
+          ${u.address ? `<p class="muted">${esc(addressText(u.address))}</p>` : ''}
           <span class="link-text">${icon('edit')}Mi perfil</span></div></button>
       ${u.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
       <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
@@ -342,9 +362,7 @@ async function showProfile() {
         <input name="current_password" type="password" autocomplete="current-password"></label>
       <label>Celular <span class="muted">(opcional, para avisarte cuando tu pedido esté listo)</span>
         <input name="phone" type="tel" autocomplete="tel" inputmode="tel" value="${esc(u.phone ?? '')}"></label>
-      <label>Dirección <span class="muted">(opcional, para los envíos a domicilio)</span>
-        <textarea name="address" rows="2" maxlength="200" autocomplete="street-address"
-          placeholder="Calle y número, barrio, ciudad">${esc(u.address ?? '')}</textarea></label>
+      ${addressField({ label: 'Dirección <span class="muted">(opcional, para los envíos a domicilio)</span>', name: 'address', value: u.address ?? '' })}
       <button class="btn big">Guardar cambios</button>
       <button type="button" class="btn secondary block" id="back">Volver</button>
     </form>`);
@@ -355,6 +373,7 @@ async function showProfile() {
     pw.hidden = !changed;
     form.current_password.required = changed;
   };
+  wireAddress(form.address);
   $('#back', sheet).onclick = () => showAccount();
   form.onsubmit = (e) => {
     e.preventDefault();

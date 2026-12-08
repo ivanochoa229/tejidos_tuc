@@ -83,3 +83,31 @@ export async function uploadImage(file, ask, confirm, max) {
   if (!up.ok) throw new Error('No se pudo subir la foto');
   return confirm(key);
 }
+
+// Dirección pegada desde Google Maps (Compartir → Copiar): trae el texto y un enlace al mapa.
+// Separa las dos cosas. Solo se toman enlaces de Google Maps, para no abrir cualquier link.
+const isMapsUrl = (u) => {
+  try {
+    const { protocol, hostname: h, pathname } = new URL(u);
+    if (protocol !== 'https:') return false;
+    if (h === 'maps.app.goo.gl' || h === 'maps.google.com' || h === 'maps.google.com.ar') return true;
+    if (h === 'goo.gl') return pathname.startsWith('/maps');
+    return ['google.com', 'www.google.com', 'google.com.ar', 'www.google.com.ar'].includes(h) && pathname.startsWith('/maps');
+  } catch { return false; }
+};
+// Lo que Maps pone en lugar de la dirección cuando se comparte un pin marcado a mano.
+const PIN_LABEL = /^(?:marcador colocado|pin colocado|dropped pin|ubicación compartida)\b/i;
+export function splitAddress(s) {
+  const raw = String(s ?? '');
+  const url = raw.match(/https:\/\/\S+/gi)?.find(isMapsUrl) ?? null;
+  const text = (url ? raw.replace(url, ' ') : raw).replace(/\s+/g, ' ').replace(PIN_LABEL, '')
+    .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '');
+  return { text, url };
+}
+// Texto para mostrar la dirección, sin el enlace.
+export const addressText = (s) => splitAddress(s).text || 'Ubicación en Google Maps';
+// Enlace al mapa: el que pegó el cliente o, si no hay, una búsqueda de la dirección (enlace común, sin la API).
+export const mapsLink = (s) => {
+  const { text, url } = splitAddress(s);
+  return url ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`;
+};

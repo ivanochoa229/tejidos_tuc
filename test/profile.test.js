@@ -46,7 +46,7 @@ test('cambiar y borrar la dirección', async (t) => {
   const put = (body) => c('PUT', '/api/me/profile', body);
   assert.equal((await put({ address: '  San Martín 1234, Barrio Norte  ' })).body.address, 'San Martín 1234, Barrio Norte');
   assert.equal((await put({ phone: '3815550000' })).body.address, 'San Martín 1234, Barrio Norte', 'si no viene, no se toca');
-  assert.equal((await put({ address: 'x'.repeat(201) })).status, 400);
+  assert.equal((await put({ address: 'x'.repeat(301) })).status, 400);
   assert.equal((await put({ address: '' })).body.address, null, 'es opcional');
   assert.equal((await c('GET', '/api/auth/me')).body.user.address, null);
 });
