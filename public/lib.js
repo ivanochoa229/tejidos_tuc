@@ -6,6 +6,17 @@ export const qtyFmt = (n) => Number(Number(n).toFixed(3)).toLocaleString('es-AR'
 // "3" para unidades, "250 g" o "1,5 kg" para el resto.
 export const amount = (n, unit) => (unit === 'u' ? qtyFmt(n) : `${qtyFmt(n)} ${unit}`);
 
+// Buscador: sin distinguir mayúsculas ni acentos ("algodon" encuentra "Algodón"), y con las
+// palabras en cualquier orden ("rojo hilo" encuentra "Hilo rojo"). Devuelve un filtro de textos.
+const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export function matcher(query) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return (text) => {
+    const t = fold(text);
+    return words.every((w) => t.includes(w));
+  };
+}
+
 export async function request(method, url, body) {
   const res = await fetch(url, {
     method,
