@@ -270,8 +270,10 @@ async function drawMyOrders(box) {
       <p class="order-delivery">${envio ? `${icon('truck')}<span>Envío a ${esc(addressText(o.address))}</span>` : `${icon('bag')}<span>Retiro en el local</span>`}</p>
       <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
       <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
-      ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
+      ${open ? `<div class="order-links">${envio ? `<button class="link" data-address="${o.id}">${icon('pin')}Cambiar dirección</button>` : ''}
+        <button class="link danger" data-cancel="${o.id}">Cancelar reserva</button></div>` : ''}</div>`;
   }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
+  box.querySelectorAll('[data-address]').forEach((b) => (b.onclick = () => editOrderAddress(orders.find((o) => o.id === +b.dataset.address))));
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {
     if (!confirm('¿Cancelar esta reserva?')) return;
     safe(async () => {
@@ -282,6 +284,34 @@ async function drawMyOrders(box) {
       drawMyOrders(box);
     });
   }));
+}
+
+// Cambiar la dirección de una reserva con envío que todavía no se entregó. No cambia la del perfil.
+function editOrderAddress(o) {
+  openSheet(`<h2>Dirección de la reserva #${o.id}</h2>
+    <form id="addrForm">
+      ${addressField({ label: 'Dirección de envío', name: 'address', value: o.address ?? '' })}
+      ${o.status === 'lista' || o.shipping ? `<p class="pickup-note">${icon('alert')}<span>Si ya te avisamos el costo del envío, puede cambiar con la dirección nueva.</span></p>` : ''}
+      <button class="btn big">Guardar dirección</button>
+      <button type="button" class="btn secondary block" id="back">Volver</button>
+    </form>`);
+  const form = $('#addrForm', sheet);
+  wireAddress(form.address);
+  $('#back', sheet).onclick = () => showAccount();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (!splitAddress(form.address.value).text) {
+      form.address.focus();
+      return toast(form.address.value.trim() ? 'Escribí también la calle y el número' : 'Indicá la dirección de envío', true);
+    }
+    const btn = $('.btn.big', form);
+    btn.disabled = true;
+    safe(async () => {
+      await request('PUT', `/api/me/orders/${o.id}/address`, { address: form.address.value });
+      toast('Dirección actualizada');
+      showAccount();
+    }).finally(() => (btn.disabled = false));
+  };
 }
 
 // ---------- cuenta ----------

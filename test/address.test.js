@@ -61,3 +61,36 @@ test('se puede reservar con la ubicación pegada de Google Maps', async (t) => {
   // Pero para reservar con la del perfil hace falta la calle.
   assert.equal((await cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], delivery: 'envio' })).status, 400);
 });
+
+test('el cliente cambia la dirección de una reserva con envío que todavía no se entregó', async (t) => {
+  const { client } = await start(t);
+  const admin = client();
+  await admin.login();
+  const p = (await admin('POST', '/api/gestion/products', { name: 'Lana', price: 1000 })).body;
+  await admin('POST', `/api/gestion/products/${p.id}/stock`, { delta: 5, cost: 400 });
+  const cust = client();
+  await cust('POST', '/api/auth/register', { email: 'ana@x.com', password: 'secreta123', name: 'Ana' });
+  const reserve = (body) => cust('POST', '/api/me/orders', { items: [{ product_id: p.id, qty: 1 }], ...body });
+  const envio = (await reserve({ delivery: 'envio', address: 'Pasaje Hugo Ginel 1418' })).body;
+  const retiro = (await reserve({})).body;
+  const put = (id, address, c = cust) => c('PUT', `/api/me/orders/${id}/address`, { address });
+
+  const r = await put(envio.id, 'https://maps.app.goo.gl/EaWeDZ4Fj7zzrqk68\nCalle Ciudad de Madrid 26');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.address, 'https://maps.app.goo.gl/EaWeDZ4Fj7zzrqk68\nCalle Ciudad de Madrid 26');
+  assert.equal((await cust('GET', '/api/me/profile')).body.address, 'Pasaje Hugo Ginel 1418', 'no toca el perfil');
+  // El admin ve la dirección nueva.
+  const enPanel = (await admin('GET', '/api/gestion/orders?status=pendiente')).body.orders.find((o) => o.id === envio.id);
+  assert.match(enPanel.address, /Ciudad de Madrid 26/);
+
+  assert.equal((await put(envio.id, '')).status, 400);
+  assert.equal((await put(envio.id, 'https://maps.app.goo.gl/EaWeDZ4Fj7zzrqk68')).status, 400, 'solo el enlace no alcanza');
+  assert.equal((await put(retiro.id, 'Laprida 100')).status, 400, 'la de retiro no tiene dirección');
+
+  const otro = client();
+  await otro('POST', '/api/auth/register', { email: 'otro@x.com', password: 'secreta123', name: 'Otro' });
+  assert.equal((await put(envio.id, 'Laprida 100', otro)).status, 404, 'no se cambia la de otro');
+
+  await admin('POST', `/api/gestion/orders/${envio.id}/deliver`, { payment_method: 'efectivo' });
+  assert.equal((await put(envio.id, 'Laprida 100')).status, 400, 'ya entregada');
+});

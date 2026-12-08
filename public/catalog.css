@@ -164,6 +164,7 @@ dialog.sheet { width: min(560px, calc(100vw - 2rem)); }
 .maps-help ol { margin: .6rem 0 .4rem; padding-left: 1.2rem; }
 .maps-help li { margin: .3rem 0; }
 .maps-help p { margin: 0; font-size: .84rem; }
+.order-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
 .order-delivery { display: flex; gap: .4rem; align-items: flex-start; margin: .35rem 0 .2rem; color: var(--ink-2); font-size: .88rem; overflow-wrap: anywhere; }
 .order-delivery svg.i { flex: none; margin-top: .1rem; color: var(--brand); }
 
