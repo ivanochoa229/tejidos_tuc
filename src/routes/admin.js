@@ -217,7 +217,7 @@ export function adminRoutes(db, sales, auth, orders, r2) {
     ['PUT', '/settings', ({ body }) => orders.setReservaDias(body.reserva_dias)],
 
     ['GET', '/customers', () =>
-      q(`SELECT id, email, name, phone, created_at FROM users WHERE role='customer' ORDER BY name`).all()],
+      q(`SELECT id, email, name, phone, address, created_at FROM users WHERE role='customer' ORDER BY name`).all()],
     ['POST', '/customers/:id/password', async ({ params, body }) => {
       if (!q(`SELECT 1 FROM users WHERE id=? AND role='customer'`).get(params.id)) throw notFound();
       await auth.setPassword(params.id, body.password);

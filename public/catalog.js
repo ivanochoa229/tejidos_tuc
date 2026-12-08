@@ -1,4 +1,4 @@
-import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage, matcher } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage, matcher, splitAddress, addressText } from '/lib.js';
 import { UNITS } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -8,6 +8,8 @@ const state = {
   category: null,
   user: null,
   cart: JSON.parse(localStorage.getItem('cart') || '[]'), // [{ id, qty }]
+  delivery: 'retiro', // 'retiro' o 'envio'
+  address: null, // dirección escrita para este pedido (null: la del perfil)
 };
 
 const sheet = $('#sheet');
@@ -29,6 +31,24 @@ function openSheet(html) {
   sheet.scrollTop = 0;
 }
 sheet.addEventListener('click', (e) => e.target === sheet && sheet.close()); // tocar fuera cierra
+
+// Confirmación con la estética de la página (en vez del confirm() del navegador). Es un diálogo
+// aparte, para poder abrirse encima de la hoja sin perder lo que muestra. Devuelve true o false.
+const confirmEl = document.body.appendChild(document.createElement('dialog'));
+confirmEl.addEventListener('click', (e) => e.target === confirmEl && confirmEl.close());
+function confirmDlg({ title, body = '', ok = 'Confirmar', danger = false }) {
+  return new Promise((resolve) => {
+    let result = false;
+    confirmEl.innerHTML = `<button class="icon-btn dlg-close" aria-label="Cerrar">${icon('x')}</button><h2>${esc(title)}</h2>${body}
+      <div class="form-actions"><button type="button" class="btn secondary" data-no>Volver</button>
+        <button type="button" class="btn ${danger ? 'danger' : ''}" data-yes>${ok}</button></div>`;
+    $('.dlg-close', confirmEl).onclick = $('[data-no]', confirmEl).onclick = () => confirmEl.close();
+    $('[data-yes]', confirmEl).onclick = () => { result = true; confirmEl.close(); };
+    confirmEl.addEventListener('close', () => resolve(result), { once: true });
+    confirmEl.showModal();
+    document.activeElement?.blur();
+  });
+}
 
 // Campo de texto (no type="number"): con el teclado en español el celular pone coma ("1,5")
 // y muchos navegadores leen ese valor como vacío en un campo numérico.
@@ -147,8 +167,9 @@ async function showCart() {
         <div class="kv save"><span>Ahorrás</span><span>−${money(q.discount)}</span></div>` : ''}
       <div class="kv tot"><span>Total</span><b>${money(q.total)}</b></div>
     </div>
-    <p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>
+    ${deliveryHtml()}
     <button class="btn big" id="reserve">Reservar pedido</button>`);
+  wireDelivery();
   sheet.querySelectorAll('.cart-line').forEach((el) => {
     const i = +el.dataset.i;
     wireStepper($('.stepper', el), stepFor(byId(state.cart[i].id)), (v) => {
@@ -161,10 +182,59 @@ async function showCart() {
   $('#reserve', sheet).onclick = () => (state.user ? reserve() : showAccount('Para reservar, ingresá o creá tu cuenta.'));
 }
 
+// Retiro en el local o envío a domicilio. La dirección se completa con la del perfil.
+const shipping = () => state.delivery === 'envio';
+const draftAddress = () => state.address ?? state.user?.address ?? '';
+// Campo de dirección con el instructivo para copiarla de Google Maps (sin usar la API de Google).
+function addressField({ label, name = '', id = '', value = '' }) {
+  return `<label>${label}<textarea ${name ? `name="${name}"` : ''} ${id ? `id="${id}"` : ''} rows="3" maxlength="300"
+      autocomplete="street-address" placeholder="Calle y número, barrio, ciudad. O pegá la ubicación de Google Maps.">${esc(value)}</textarea></label>
+    <p class="addr-ok" hidden></p>
+    <details class="maps-help"><summary>${icon('pin')}¿Cómo copio mi ubicación de Google Maps?</summary>
+      <ol><li>Abrí <b>Google Maps</b> y buscá tu dirección. También podés mantener presionado sobre tu casa hasta que aparezca un pin rojo.</li>
+        <li>Abajo, tocá <b>Compartir</b>. Si no lo ves, deslizá hacia arriba el cuadro con la dirección.</li>
+        <li>Elegí <b>Copiar</b>.</li>
+        <li>Volvé acá, mantené presionado el campo de la dirección y tocá <b>Pegar</b>.</li></ol>
+      <p class="muted">Se pega la dirección con un enlace al mapa, así sabemos exactamente dónde queda.
+        Si se pega solo el enlace, escribí también la calle y el número. Agregá piso, departamento o alguna referencia si hace falta.</p></details>`;
+}
+// Avisa cuando lo escrito trae un enlace de Google Maps. Si es solo el enlace (compartir la ubicación
+// o un pin trae coordenadas, no la dirección), pide la calle y el número. onInput recibe el texto en cada cambio.
+function wireAddress(textarea, onInput = () => {}) {
+  const note = textarea.closest('label').nextElementSibling;
+  const show = () => {
+    const { text, url } = splitAddress(textarea.value);
+    note.hidden = !url;
+    note.classList.toggle('warn', !!url && !text);
+    note.innerHTML = !url ? '' : text ? `${icon('check')}Ubicación de Google Maps agregada`
+      : `${icon('alert')}<span>Ubicación agregada. Escribí también la calle y el número (y piso o timbre si hace falta).</span>`;
+  };
+  textarea.addEventListener('input', () => { show(); onInput(textarea.value); });
+  show();
+}
+
+function deliveryHtml() {
+  return `<div class="tabs delivery" role="radiogroup" aria-label="Entrega">
+      <button type="button" role="radio" data-delivery="retiro" class="${shipping() ? '' : 'on'}" aria-checked="${!shipping()}">${icon('bag')}Retiro en el local</button>
+      <button type="button" role="radio" data-delivery="envio" class="${shipping() ? 'on' : ''}" aria-checked="${shipping()}">${icon('truck')}Envío a domicilio</button></div>
+    ${shipping()
+      ? `${addressField({ label: 'Dirección de envío', id: 'address', value: draftAddress() })}
+        <p class="pickup-note">${icon('truck')}<span>Pagás al recibir. El costo del envío te lo confirmamos por WhatsApp.</span></p>`
+      : `<p class="pickup-note">${icon('clock')}<span>Reservás online y pagás al retirar en el local.</span></p>`}`;
+}
+function wireDelivery() {
+  sheet.querySelectorAll('[data-delivery]').forEach((b) => (b.onclick = () => {
+    state.delivery = b.dataset.delivery;
+    showCart();
+  }));
+  const addr = $('#address', sheet);
+  if (addr) wireAddress(addr, (v) => (state.address = v));
+}
+
 const fmtDate = (s) => new Date(s.replace(' ', 'T')).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 const STATUS = {
   pendiente: ['Preparando', 'pending'],
-  lista: ['Lista para retirar', 'ok'],
+  lista: ['Lista para retirar', 'ok'], // con envío: 'Lista para enviar'
   entregada: ['Entregada', ''],
   cancelada: ['Cancelada', 'warn'],
   vencida: ['Vencida', 'warn'],
@@ -172,9 +242,18 @@ const STATUS = {
 
 async function reserve() {
   const btn = $('#reserve', sheet);
+  const address = shipping() ? draftAddress().trim() : null;
+  if (shipping() && !splitAddress(address).text) {
+    $('#address', sheet).focus();
+    return toast(address ? 'Escribí también la calle y el número' : 'Indicá la dirección de envío', true);
+  }
   btn.disabled = true;
   try {
-    const o = await request('POST', '/api/me/orders', { items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })) });
+    const o = await request('POST', '/api/me/orders', {
+      items: state.cart.map((l) => ({ product_id: l.id, qty: l.qty })), delivery: state.delivery, address,
+    });
+    if (!state.user.address && o.address) state.user.address = o.address; // quedó guardada en el perfil
+    state.address = null;
     state.cart = [];
     saveCart();
     drawCartBar();
@@ -183,9 +262,11 @@ async function reserve() {
     openSheet(`<div class="done"><div class="mark">${icon('check')}</div>
       <p class="eyebrow">Reserva #${o.id}</p>
       <h2>¡Listo, la reservamos!</h2>
-      <p class="muted">Total a pagar en el local</p>
+      <p class="muted">${o.delivery === 'envio' ? 'Total a pagar al recibir, más el envío' : 'Total a pagar en el local'}</p>
       <div class="big-total">${money(o.total)}</div>
-      <p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>
+      ${o.delivery === 'envio'
+        ? `<p class="pickup-note">${icon('truck')}<span>Te la enviamos a <b>${esc(addressText(o.address))}</b>. Te avisamos por WhatsApp cuando esté lista, con el costo del envío.</span></p>`
+        : `<p class="pickup-note">${icon('clock')}<span>Te la guardamos hasta el <b>${esc(fmtDate(o.expires_at))}</b>. Te avisamos cuando esté lista para retirar.</span></p>`}
       <button class="btn big" id="ok">Seguir mirando</button></div>`);
     $('#ok', sheet).onclick = () => sheet.close();
   } catch (e) {
@@ -201,21 +282,60 @@ async function drawMyOrders(box) {
   box.innerHTML = `<h3>Mis reservas</h3>${orders.map((o) => {
     const [label, cls] = STATUS[o.status];
     const open = o.status === 'pendiente' || o.status === 'lista';
-    return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b><span class="tag ${cls}">${label}</span></div>
+    const envio = o.delivery === 'envio';
+    return `<div class="order-card"><div class="row between"><b>Reserva #${o.id}</b>
+        <span class="tag ${cls}">${envio && o.status === 'lista' ? 'Lista para enviar' : label}</span></div>
+      <p class="order-delivery">${envio ? `${icon('truck')}<span>Envío a ${esc(addressText(o.address))}</span>` : `${icon('bag')}<span>Retiro en el local</span>`}</p>
       <p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}${o.shipping ? ` · Envío ${money(o.shipping)}` : ''}</p>
       <div class="foot"><b>${money(o.total + (o.shipping ?? 0))}</b>${open ? `<span class="muted">hasta el ${esc(fmtDate(o.expires_at))}</span>` : ''}</div>
-      ${open ? `<button class="link danger" data-cancel="${o.id}">Cancelar reserva</button>` : ''}</div>`;
+      ${open ? `<div class="order-links">${envio ? `<button class="link" data-address="${o.id}">${icon('pin')}Cambiar dirección</button>` : ''}
+        <button class="link danger" data-cancel="${o.id}">Cancelar reserva</button></div>` : ''}</div>`;
   }).join('') || `<div class="empty-state">${icon('package')}<p>Todavía no hiciste reservas.</p></div>`}`;
+  box.querySelectorAll('[data-address]').forEach((b) => (b.onclick = () => editOrderAddress(orders.find((o) => o.id === +b.dataset.address))));
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => {
-    if (!confirm('¿Cancelar esta reserva?')) return;
+    const o = orders.find((x) => x.id === +b.dataset.cancel);
     safe(async () => {
-      await request('POST', `/api/me/orders/${b.dataset.cancel}/cancel`, {});
+      const yes = await confirmDlg({
+        title: `¿Cancelar la reserva #${o.id}?`, ok: 'Sí, cancelar', danger: true,
+        body: `<p class="muted">${o.items.map((i) => `${esc(i.name)} ×${amount(i.qty, i.unit)}`).join(' · ')}</p>
+          <p class="muted">Los productos vuelven a quedar disponibles y, si querés, podés hacer una reserva nueva.</p>`,
+      });
+      if (!yes) return;
+      await request('POST', `/api/me/orders/${o.id}/cancel`, {});
       toast('Reserva cancelada');
       state.products = await request('GET', '/api/public/products');
       drawGrid();
       drawMyOrders(box);
     });
   }));
+}
+
+// Cambiar la dirección de una reserva con envío que todavía no se entregó. No cambia la del perfil.
+function editOrderAddress(o) {
+  openSheet(`<h2>Dirección de la reserva #${o.id}</h2>
+    <form id="addrForm">
+      ${addressField({ label: 'Dirección de envío', name: 'address', value: o.address ?? '' })}
+      ${o.status === 'lista' || o.shipping ? `<p class="pickup-note">${icon('alert')}<span>Si ya te avisamos el costo del envío, puede cambiar con la dirección nueva.</span></p>` : ''}
+      <button class="btn big">Guardar dirección</button>
+      <button type="button" class="btn secondary block" id="back">Volver</button>
+    </form>`);
+  const form = $('#addrForm', sheet);
+  wireAddress(form.address);
+  $('#back', sheet).onclick = () => showAccount();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (!splitAddress(form.address.value).text) {
+      form.address.focus();
+      return toast(form.address.value.trim() ? 'Escribí también la calle y el número' : 'Indicá la dirección de envío', true);
+    }
+    const btn = $('.btn.big', form);
+    btn.disabled = true;
+    safe(async () => {
+      await request('PUT', `/api/me/orders/${o.id}/address`, { address: form.address.value });
+      toast('Dirección actualizada');
+      showAccount();
+    }).finally(() => (btn.disabled = false));
+  };
 }
 
 // ---------- cuenta ----------
@@ -237,6 +357,7 @@ function showAccount(message = '', tab = 'login') {
     const u = state.user;
     openSheet(`<button class="profile" id="toProfile" aria-label="Mi perfil">${avatarHtml(u)}
         <div><h2>${esc(u.name)}</h2><p class="muted">${esc(u.email)}${u.phone ? ` · ${esc(u.phone)}` : ''}</p>
+          ${u.address ? `<p class="muted">${esc(addressText(u.address))}</p>` : ''}
           <span class="link-text">${icon('edit')}Mi perfil</span></div></button>
       ${u.role === 'admin' ? `<a class="btn block" href="/">${icon('package')}Ir al panel</a>` : ''}
       <div id="accountExtra" class="orders"><p class="muted">Cargando reservas…</p></div>
@@ -278,7 +399,7 @@ function showAccount(message = '', tab = 'login') {
   };
 }
 
-// Mi perfil: el email, el celular y la foto se pueden cambiar; todo es opcional salvo el email,
+// Mi perfil: el email, el celular, la dirección y la foto se pueden cambiar; todo es opcional salvo el email,
 // que es con el que se ingresa. Cambiarlo pide la contraseña actual.
 async function showProfile() {
   const settings = await safe(() => request('GET', '/api/me/settings'));
@@ -302,6 +423,7 @@ async function showProfile() {
         <input name="current_password" type="password" autocomplete="current-password"></label>
       <label>Celular <span class="muted">(opcional, para avisarte cuando tu pedido esté listo)</span>
         <input name="phone" type="tel" autocomplete="tel" inputmode="tel" value="${esc(u.phone ?? '')}"></label>
+      ${addressField({ label: 'Dirección <span class="muted">(opcional, para los envíos a domicilio)</span>', name: 'address', value: u.address ?? '' })}
       <button class="btn big">Guardar cambios</button>
       <button type="button" class="btn secondary block" id="back">Volver</button>
     </form>`);
@@ -312,6 +434,7 @@ async function showProfile() {
     pw.hidden = !changed;
     form.current_password.required = changed;
   };
+  wireAddress(form.address);
   $('#back', sheet).onclick = () => showAccount();
   form.onsubmit = (e) => {
     e.preventDefault();

@@ -171,6 +171,13 @@ const MIGRATIONS = [
 
   // Foto de perfil del usuario: clave del objeto en R2.
   `ALTER TABLE users ADD COLUMN avatar_key TEXT;`,
+
+  // Dirección del cliente (texto libre, opcional) y forma de entrega de cada reserva.
+  // La reserva guarda su propia copia de la dirección: si después el cliente la cambia
+  // en el perfil, las reservas anteriores siguen mostrando adónde se mandaron.
+  `ALTER TABLE users ADD COLUMN address TEXT;
+  ALTER TABLE orders ADD COLUMN delivery TEXT NOT NULL DEFAULT 'retiro' CHECK (delivery IN ('retiro','envio'));
+  ALTER TABLE orders ADD COLUMN address TEXT;`,
 ];
 
 export function openDb(path = './data/tejidos.db') {

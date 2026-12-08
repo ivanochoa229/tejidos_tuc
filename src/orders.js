@@ -1,10 +1,13 @@
 import { tx } from './db.js';
 import { convertPrice } from '../public/units.js';
+import { splitAddress } from '../public/lib.js';
 import { HttpError, bad, notFound, str, int } from './http.js';
+import { address as parseAddress } from './auth.js';
 
 export const ACTIVE = ['pendiente', 'lista'];
 const MAX_ACTIVE_PER_CUSTOMER = 5;
 const MAX_ITEMS = 50;
+export const DELIVERY = ['retiro', 'envio'];
 
 // Reservas hechas por clientes desde el catálogo.
 export function createOrders(db, sales) {
@@ -16,6 +19,13 @@ export function createOrders(db, sales) {
 
   const orderSql = `SELECT o.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone
                     FROM orders o JOIN users u ON u.id = o.user_id`;
+  // Dirección para un envío: hace falta, y con algo más que un enlace de Maps, que solo trae coordenadas.
+  const shippingAddress = (address) => {
+    if (!address) throw bad('Falta la dirección de envío');
+    if (!splitAddress(address).text) throw bad('Escribí también la calle y el número');
+    return address;
+  };
+
   const withItems = (o) => o && { ...o, items: q('SELECT * FROM order_items WHERE order_id=?').all(o.id) };
 
   function getOrder(id) {
@@ -43,14 +53,23 @@ export function createOrders(db, sales) {
     }
     const r = sales.quote([...merged].map(([product_id, qty]) => ({ product_id, qty })));
 
+    // Retiro en el local (por defecto) o envío a domicilio. Para el envío, si no se indica
+    // otra dirección, se usa la del perfil; si el perfil no tenía, queda guardada ahí.
+    const delivery = body.delivery ?? 'retiro';
+    if (!DELIVERY.includes(delivery)) throw bad('Forma de entrega inválida');
+    const profileAddress = q('SELECT address FROM users WHERE id=?').get(userId)?.address ?? null;
+    const address = delivery === 'envio' ? shippingAddress(parseAddress(body.address) ?? profileAddress) : null;
+
     return getOrder(tx(db, () => {
       for (const l of r.priced) {
         const { stock } = q('SELECT stock FROM products WHERE id=?').get(l.product.id);
         if (stock < l.qty) throw new HttpError(409, `No hay stock suficiente de "${l.product.name}"`);
       }
-      const { lastInsertRowid } = q(`INSERT INTO orders (user_id, expires_at, subtotal, discount, total, note)
-                                     VALUES (?,?,?,?,?,?)`)
-        .run(userId, expiryFromNow(), r.subtotal, r.discount, r.total, str(body.note, 'nota', { required: false, max: 500 }));
+      const { lastInsertRowid } = q(`INSERT INTO orders (user_id, expires_at, subtotal, discount, total, note, delivery, address)
+                                     VALUES (?,?,?,?,?,?,?,?)`)
+        .run(userId, expiryFromNow(), r.subtotal, r.discount, r.total, str(body.note, 'nota', { required: false, max: 500 }),
+          delivery, address);
+      if (address && !profileAddress) q('UPDATE users SET address=? WHERE id=?').run(address, userId);
       const id = Number(lastInsertRowid);
       for (const l of r.priced) {
         q(`INSERT INTO order_items (order_id, product_id, name, qty, unit, unit_price, discount, promo_name)
@@ -69,6 +88,17 @@ export function createOrders(db, sales) {
       q(`UPDATE orders SET status='cancelada' WHERE id=?`).run(id);
       restock(o, 'reserva_cancelada');
     });
+    return getOrder(id);
+  }
+
+  // El cliente corrige la dirección de una reserva con envío que todavía no se entregó.
+  // No toca el perfil: cada reserva tiene su propia dirección.
+  function setAddress(id, { userId, address }) {
+    const o = getOrder(id);
+    if (o.user_id !== userId) throw notFound();
+    if (!ACTIVE.includes(o.status)) throw bad(`La reserva ya está ${o.status}`);
+    if (o.delivery !== 'envio') throw bad('La reserva es para retirar en el local');
+    q('UPDATE orders SET address=? WHERE id=?').run(shippingAddress(parseAddress(address)), id);
     return getOrder(id);
   }
 
@@ -161,5 +191,5 @@ export function createOrders(db, sales) {
     return { reserva_dias: days };
   }
 
-  return { getOrder, create, cancel, markReady, setShipping, deliver, expire, list, page, counts, reservaDias, setReservaDias };
+  return { getOrder, create, cancel, setAddress, markReady, setShipping, deliver, expire, list, page, counts, reservaDias, setReservaDias };
 }
