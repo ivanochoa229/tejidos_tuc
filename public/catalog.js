@@ -1,4 +1,4 @@
-import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage } from '/lib.js';
+import { $, esc, money, amount, request, toast, safe, hueFor, uploadImage, matcher } from '/lib.js';
 import { UNITS } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -63,9 +63,8 @@ function cardHtml(p) {
 }
 
 function drawGrid() {
-  const t = $('#q').value.trim().toLowerCase();
-  const list = state.products.filter((p) =>
-    (!state.category || p.category_id === state.category) && (!t || p.name.toLowerCase().includes(t)));
+  const match = matcher($('#q').value);
+  const list = state.products.filter((p) => (!state.category || p.category_id === state.category) && match(p.name));
   $('#grid').innerHTML = list.map(cardHtml).join('') ||
     `<div class="empty empty-state">${icon('search')}<p><b>No encontramos productos</b></p><p>Probá con otra palabra o categoría.</p></div>`;
 }

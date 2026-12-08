@@ -1,4 +1,4 @@
-import { $, esc, money, qtyFmt, amount, request, toast, safe, uploadImage } from '/lib.js';
+import { $, esc, money, qtyFmt, amount, request, toast, safe, uploadImage, matcher } from '/lib.js';
 import { UNITS, compatible, convert, convertPrice } from '/units.js';
 import { icon } from '/icons.js';
 
@@ -143,8 +143,8 @@ async function viewVenta() {
   const pick = $('#pick');
   let page = 1;
   const draw = () => {
-    const t = $('#q').value.toLowerCase();
-    const r = slicePage(products.filter((p) => !t || p.name.toLowerCase().includes(t)), page, pageSize(10, 24));
+    const match = matcher($('#q').value);
+    const r = slicePage(products.filter((p) => match(p.name)), page, pageSize(10, 24));
     page = r.page;
     $('#pickPager').innerHTML = pagerHtml(r, 'productos');
     pick.innerHTML = r.rows.map((p) => `<button data-id="${p.id}"><span class="pp-name">${esc(p.name)}</span>
@@ -261,8 +261,8 @@ async function viewProductos() {
     <div class="card table-wrap"><table class="cards"><thead><tr><th>Producto</th><th>Categoría</th><th class="n">Costo</th><th class="n">Precio</th><th class="n">Stock</th><th></th></tr></thead>
     <tbody id="rows"></tbody></table></div><div id="pager"></div>`;
   const draw = () => {
-    const t = $('#q').value.toLowerCase();
-    const r = slicePage(products.filter((p) => !t || p.name.toLowerCase().includes(t)), productPage, pageSize());
+    const match = matcher($('#q').value);
+    const r = slicePage(products.filter((p) => match(p.name)), productPage, pageSize());
     productPage = r.page;
     $('#pager').innerHTML = pagerHtml(r, 'productos');
     $('#rows').innerHTML = r.rows.map((p) => `<tr class="${p.active ? '' : 'inactive'}">
